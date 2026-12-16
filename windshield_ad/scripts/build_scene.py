@@ -155,58 +155,70 @@ M["housewin"] = emissive_mat("HouseWindow", srgb("6c7686"), srgb("ffc76a"))
 
 # ---- glass with animated frost mask
 def frost_glass(name, frost_key):
+    """Windshield glass. Node 'flake' = 0: soft even layer of snow/frost (scraping shots);
+    'flake' = 1: snowflake ice crystals growing on clear glass (overnight shot). Growth driven by the frost_key Value node."""
     m = bpy.data.materials.new(name); m.use_nodes = True
     nt = m.node_tree; N = nt.nodes; L = nt.links
     for n in list(N): N.remove(n)
     out = N.new("ShaderNodeOutputMaterial")
-    # clear glass: dark tinted, glossy, slightly see-through
+    def math_(op, a=None, b=None, clamp=False):
+        n = N.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
+        for k, v in enumerate((a, b)):
+            if v is None: continue
+            if isinstance(v, (int, float)): n.inputs[k].default_value = v
+            else: L.new(v, n.inputs[k])
+        return n.outputs[0]
+    def mixv(fac, a, b):
+        n = N.new("ShaderNodeMix"); n.data_type = 'FLOAT'
+        L.new(fac, n.inputs[0]); L.new(a, n.inputs[2]); L.new(b, n.inputs[3]); return n.outputs[0]
     g = N.new("ShaderNodeBsdfPrincipled")
     g.inputs["Base Color"].default_value = (*srgb("1c2a3c"), 1)
-    g.inputs["Roughness"].default_value = 0.06
-    g.inputs["Coat Weight"].default_value = 0.5
+    g.inputs["Roughness"].default_value = 0.06; g.inputs["Coat Weight"].default_value = 0.5
     tr = N.new("ShaderNodeBsdfTransparent")
     tmix = N.new("ShaderNodeMixShader"); tmix.inputs[0].default_value = 0.22
     L.new(g.outputs[0], tmix.inputs[1]); L.new(tr.outputs[0], tmix.inputs[2])
-    # frost: crystals from voronoi edges + noise
     tc = N.new("ShaderNodeTexCoord")
-    vor = N.new("ShaderNodeTexVoronoi"); vor.feature = 'DISTANCE_TO_EDGE'; vor.inputs["Scale"].default_value = 9
-    vor2 = N.new("ShaderNodeTexVoronoi"); vor2.feature = 'DISTANCE_TO_EDGE'; vor2.inputs["Scale"].default_value = 26
-    noi = N.new("ShaderNodeTexNoise"); noi.inputs["Scale"].default_value = 3.0; noi.inputs["Detail"].default_value = 6
-    L.new(tc.outputs["Object"], vor.inputs["Vector"]); L.new(tc.outputs["Object"], vor2.inputs["Vector"]); L.new(tc.outputs["Object"], noi.inputs["Vector"])
-    cr = N.new("ShaderNodeValToRGB")  # crystal lines bright
-    cr.color_ramp.elements[0].position = 0.0; cr.color_ramp.elements[0].color = (1, 1, 1, 1)
-    cr.color_ramp.elements[1].position = 0.12; cr.color_ramp.elements[1].color = (*srgb("e2ebf4"), 1)
-    L.new(vor.outputs["Distance"], cr.inputs[0])
-    cr2 = N.new("ShaderNodeValToRGB")
-    cr2.color_ramp.elements[0].position = 0.0; cr2.color_ramp.elements[0].color = (1, 1, 1, 1)
-    cr2.color_ramp.elements[1].position = 0.12; cr2.color_ramp.elements[1].color = (0, 0, 0, 1)
-    L.new(vor2.outputs["Distance"], cr2.inputs[0])
-    addc = N.new("ShaderNodeMix"); addc.data_type = 'RGBA'; addc.blend_type = 'SCREEN'; addc.inputs[0].default_value = 0.6
-    L.new(cr.outputs[0], addc.inputs[6]); L.new(cr2.outputs[0], addc.inputs[7])
-    f = N.new("ShaderNodeBsdfPrincipled")
-    f.inputs["Roughness"].default_value = 0.5
-    f.inputs["Emission Strength"].default_value = 0.18
-    L.new(addc.outputs[2], f.inputs["Base Color"]); L.new(addc.outputs[2], f.inputs["Emission Color"])
-    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.35
-    L.new(vor.outputs["Distance"], bump.inputs["Height"]); L.new(bump.outputs[0], f.inputs["Normal"])
-    # growth mask: frost where noise < growth (grows from edges using gradient)
+    grow = N.new("ShaderNodeValue"); grow.name = frost_key; grow.label = frost_key; grow.outputs[0].default_value = 1.2
+    flk = N.new("ShaderNodeValue"); flk.name = "flake"; flk.label = "flake"; flk.outputs[0].default_value = 0.0
+    # ---- snow layer: soft white with gentle drifts, fine grain and sparkle specks
+    n1 = N.new("ShaderNodeTexNoise"); n1.inputs["Scale"].default_value = 4.0; n1.inputs["Detail"].default_value = 3
+    n2 = N.new("ShaderNodeTexNoise"); n2.inputs["Scale"].default_value = 90; n2.inputs["Detail"].default_value = 2
+    vs = N.new("ShaderNodeTexVoronoi"); vs.inputs["Scale"].default_value = 46
+    for n_ in (n1, n2, vs): L.new(tc.outputs["Object"], n_.inputs["Vector"])
+    scol = N.new("ShaderNodeValToRGB")
+    scol.color_ramp.elements[0].position = 0.3; scol.color_ramp.elements[0].color = (*srgb("dbe7f4"), 1)
+    scol.color_ramp.elements[1].position = 0.7; scol.color_ramp.elements[1].color = (1, 1, 1, 1)
+    L.new(n1.outputs["Fac"], scol.inputs[0])
+    spark = math_('LESS_THAN', vs.outputs["Distance"], 0.085)
+    # ---- snowflake crystals (image: R = crystal mask, G = growth order)
+    img = N.new("ShaderNodeTexImage")
+    img.image = bpy.data.images.load(os.path.join(ROOT, "assets", "frost_flakes.png"), check_existing=True)
+    img.image.colorspace_settings.name = 'Non-Color'; img.extension = 'EXTEND'
+    L.new(tc.outputs["UV"], img.inputs["Vector"])
+    sepi = N.new("ShaderNodeSeparateColor"); L.new(img.outputs["Color"], sepi.inputs[0])
+    fgrow = math_('MULTIPLY', math_('SUBTRACT', math_('MULTIPLY', grow.outputs[0], 0.9), sepi.outputs[1]), 7, clamp=True)
+    fmask = math_('MULTIPLY', math_('MULTIPLY', sepi.outputs[0], fgrow), 1.0, clamp=True)
+    haze = math_('MULTIPLY', math_('MULTIPLY', grow.outputs[0], 0.10, clamp=True), n1.outputs["Fac"])     # faint fog between crystals
+    fmask = math_('MAXIMUM', fmask, haze)
+    # ---- snow coverage: grows from the glass edges inward
     sep = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["UV"], sep.inputs[0])
-    # edge distance in uv -> frost starts at edges
-    ex = N.new("ShaderNodeMath"); ex.operation = 'PINGPONG'; ex.inputs[1].default_value = 0.5
-    ey = N.new("ShaderNodeMath"); ey.operation = 'PINGPONG'; ey.inputs[1].default_value = 0.5
-    L.new(sep.outputs[0], ex.inputs[0]); L.new(sep.outputs[1], ey.inputs[0])
-    emin = N.new("ShaderNodeMath"); emin.operation = 'MINIMUM'
-    L.new(ex.outputs[0], emin.inputs[0]); L.new(ey.outputs[0], emin.inputs[1])
+    emin = math_('MINIMUM', math_('PINGPONG', sep.outputs[0], 0.5), math_('PINGPONG', sep.outputs[1], 0.5))
     mixn = N.new("ShaderNodeMath"); mixn.operation = 'MULTIPLY_ADD'; mixn.inputs[1].default_value = 0.55
-    L.new(emin.outputs[0], mixn.inputs[0]); L.new(noi.outputs["Fac"], mixn.inputs[2])
-    grow = N.new("ShaderNodeValue"); grow.name = frost_key; grow.label = frost_key
-    grow.outputs[0].default_value = 1.2
-    sub = N.new("ShaderNodeMath"); sub.operation = 'SUBTRACT'
-    L.new(grow.outputs[0], sub.inputs[0]); L.new(mixn.outputs[0], sub.inputs[1])
-    mul = N.new("ShaderNodeMath"); mul.operation = 'MULTIPLY'; mul.use_clamp = True; mul.inputs[1].default_value = 14
-    L.new(sub.outputs[0], mul.inputs[0])
+    L.new(emin, mixn.inputs[0]); L.new(n1.outputs["Fac"], mixn.inputs[2])
+    smask = math_('MULTIPLY', math_('SUBTRACT', grow.outputs[0], mixn.outputs[0]), 14, clamp=True)
+    smask = math_('MULTIPLY', smask, 0.97)
+    # ---- frost shader shared by both looks
+    f = N.new("ShaderNodeBsdfPrincipled")
+    f.inputs["Roughness"].default_value = 0.55; f.inputs["Subsurface Weight"].default_value = 0.25
+    col = N.new("ShaderNodeMix"); col.data_type = 'RGBA'; col.inputs[7].default_value = (*srgb("eef6ff"), 1)
+    L.new(flk.outputs[0], col.inputs[0]); L.new(scol.outputs[0], col.inputs[6])
+    L.new(col.outputs[2], f.inputs["Base Color"]); L.new(col.outputs[2], f.inputs["Emission Color"])
+    L.new(math_('ADD', mixv(flk.outputs[0], math_('MULTIPLY', spark, 1.6), math_('MULTIPLY', sepi.outputs[0], 0.55)), 0.14), f.inputs["Emission Strength"])
+    hgt = mixv(flk.outputs[0], math_('ADD', math_('MULTIPLY', n1.outputs["Fac"], 1.0), math_('MULTIPLY', n2.outputs["Fac"], 0.12)), sepi.outputs[0])
+    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.5; bump.inputs["Distance"].default_value = 0.02
+    L.new(hgt, bump.inputs["Height"]); L.new(bump.outputs[0], f.inputs["Normal"])
     fm = N.new("ShaderNodeMixShader")
-    L.new(mul.outputs[0], fm.inputs[0]); L.new(tmix.outputs[0], fm.inputs[1]); L.new(f.outputs[0], fm.inputs[2])
+    L.new(mixv(flk.outputs[0], smask, fmask), fm.inputs[0]); L.new(tmix.outputs[0], fm.inputs[1]); L.new(f.outputs[0], fm.inputs[2])
     L.new(fm.outputs[0], out.inputs[0])
     m.diffuse_color = (0.7, 0.75, 0.8, 1)
     return m
@@ -225,6 +237,8 @@ def clear_glass(name):
 M["glass_front"] = frost_glass("GlassFront", "frost")
 M["glass_side"] = frost_glass("GlassSide", "frost")
 M["glass_clear"] = clear_glass("GlassClear")
+M["glass_wipe"] = clear_glass("GlassWipe")
+M["glass_wipe"].node_tree.nodes["Mix Shader"].inputs[0].default_value = 0.0   # opaque: ice underneath must not show through cleared areas
 M["glass_blue"] = frost_glass("GlassBlueCar", "frost")
 
 def quilt_mat(name, frost_key=None):
@@ -261,9 +275,10 @@ def quilt_mat(name, frost_key=None):
         noi = N.new("ShaderNodeTexNoise"); noi.inputs["Scale"].default_value = 3.0
         L.new(tc.outputs["Object"], vor.inputs["Vector"]); L.new(tc.outputs["Object"], noi.inputs["Vector"])
         cr = N.new("ShaderNodeValToRGB")
-        cr.color_ramp.elements[0].color = (1, 1, 1, 1); cr.color_ramp.elements[1].position = 0.1
-        cr.color_ramp.elements[1].color = (*srgb("cfdbe7"), 1)
-        L.new(vor.outputs["Distance"], cr.inputs[0])
+        cr.color_ramp.elements[0].position = 0.3; cr.color_ramp.elements[0].color = (*srgb("dbe7f4"), 1)
+        cr.color_ramp.elements[1].position = 0.7; cr.color_ramp.elements[1].color = (1, 1, 1, 1)
+        sn_ = N.new("ShaderNodeTexNoise"); sn_.inputs["Scale"].default_value = 5.0; sn_.inputs["Detail"].default_value = 3
+        L.new(tc.outputs["Object"], sn_.inputs["Vector"]); L.new(sn_.outputs["Fac"], cr.inputs[0])   # soft snow, not cracked ice
         f = N.new("ShaderNodeBsdfPrincipled"); f.inputs["Roughness"].default_value = 0.6
         f.inputs["Emission Strength"].default_value = 0.06
         L.new(cr.outputs[0], f.inputs["Base Color"]); L.new(cr.outputs[0], f.inputs["Emission Color"])
@@ -644,11 +659,17 @@ def strip_up(name, u0, u1, vbot, vtop, matx, off=0.004):
     for i, p in enumerate(pts_full): k.data[i].co = p
     return ob
 
-STRIPS = {
- "a": strip_up("StripA", 0.60, 0.72, 0.0, 0.98, M["glass_clear"]),
- "b": strip_up("StripB", 0.48, 0.60, 0.0, 0.98, M["glass_clear"]),
- "c": strip_up("StripC", 0.36, 0.48, 0.0, 0.98, M["glass_clear"]),
-}
+U_START, U_END = 0.88, 0.42
+ROWS = {"a": (0.64, 0.92), "b": (0.36, 0.64), "c": (0.08, 0.36)}
+def strip_side(name, v0, v1, matx, off=0.004):
+    full = [ws_point(U_END, v0, off), ws_point(U_START, v0, off), ws_point(U_START, v1, off), ws_point(U_END, v1, off)]
+    zero = [ws_point(U_START - 0.001, v0, off), ws_point(U_START, v0, off), ws_point(U_START, v1, off), ws_point(U_START - 0.001, v1, off)]
+    ob = mesh_from(name, [tuple(p) for p in zero], [[0, 1, 2, 3]], matx)
+    ob.shape_key_add(name="Basis")
+    k = ob.shape_key_add(name="Grow")
+    for i, p in enumerate(full): k.data[i].co = p
+    return ob
+STRIPS = {k_: strip_side("Strip" + k_.upper(), v0, v1, M["glass_wipe"]) for k_, (v0, v1) in ROWS.items()}
 for s in STRIPS.values(): s.parent = CAR["root"]
 
 # defrost blobs (S4): ellipses growing from bottom
@@ -664,9 +685,9 @@ def ellipse(name, u, v, rx, ry, matx):
     # origin at center for scaling
     ob.data.transform(Matrix.Translation(-c)); ob.location = c
     return ob
-DEF = [ellipse("DefrostL", 0.3, 0.02, 0.38, 0.22, M["glass_clear"]), ellipse("DefrostR", 0.7, 0.02, 0.38, 0.22, M["glass_clear"])]
+DEF = [ellipse("DefrostL", 0.3, 0.02, 0.38, 0.22, M["glass_wipe"]), ellipse("DefrostR", 0.7, 0.02, 0.38, 0.22, M["glass_wipe"])]
 # magnifier reveal (S12): clear-glass disc + ring, sitting just above cover
-LENS = ellipse("LensGlass", 0.33, 0.45, 0.2, 0.2, M["glass_clear"])
+LENS = ellipse("LensGlass", 0.33, 0.45, 0.2, 0.2, M["glass_wipe"])
 LENS.location += CAR["wsn"] * 0.06
 ring_m = mat("LensRing", srgb("ffd21f"), 0.3, emit=srgb("ffd21f"), estr=0.6)
 LRING = add_prim("torus", "LensRing", ring_m, major_radius=0.2, minor_radius=0.014, major_segments=64, minor_segments=8,
@@ -703,8 +724,9 @@ def build_towel():
     return ob
 TOWEL = build_towel()
 
-# ---------------------------------------------------------------- ARMS / HANDS / SCRAPER
-def build_arm(name, with_scraper=True):
+# ---------------------------------------------------------------- HERO CHARACTER (fixed-length two-bone limbs, never stretch)
+HS = 1.15
+def build_hand(name, with_scraper=True):
     hand = empty(name + "_Hand")
     glove = add_prim("cube", name + "_Glove", M["glove"], size=1); glove.scale = (0.09, 0.12, 0.06)
     bevel(glove, 0.03, 4); smooth_shade(glove); glove.parent = hand
@@ -724,22 +746,128 @@ def build_arm(name, with_scraper=True):
         bevel(head, 0.012, 3); smooth_shade(head); head.parent = tool
         blade = add_prim("cube", name + "_SBlade", M["scraper_blade"], size=1, location=(0, 0.30, 0)); blade.scale = (0.17, 0.02, 0.012)
         blade.parent = tool
-    sh = empty(name + "_Shoulder")
-    # sleeve: cylinder from shoulder stretched to hand
-    sl = add_prim("cylinder", name + "_Sleeve", M["sleeve"], vertices=24, radius=0.058, depth=1, location=(0, 0.5, 0))
-    sl.rotation_euler = (math.radians(-90), 0, 0)
-    bpy.context.view_layer.objects.active = sl
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    smooth_shade(sl)
-    sl.parent = sh
-    c = sl.constraints.new("STRETCH_TO"); c.target = hand; c.rest_length = 1.0; c.volume = 'NO_VOLUME'
-    c.keep_axis = 'PLANE_Z'
-    return dict(hand=hand, shoulder=sh, sleeve=sl, tool=tool, parts=[glove, thumb, cuff, sl])
+    hand.scale = (HS, HS, HS)
+    return dict(hand=hand, tool=tool)
 
-ARM_R = build_arm("ArmR", True)
-ARM_L = build_arm("ArmL", False)
-ARM_R2 = build_arm("ArmR2", False)
-for _a in (ARM_R, ARM_L, ARM_R2): _a["hand"].scale = (1.3, 1.3, 1.3)
+M["coat_blue"] = mat("CoatBlue", srgb("2f5fa8"), 0.75)
+M["hat_orange"] = mat("HatOrange", srgb("f0902a"), 0.8)
+M["eye_white"] = mat("EyeWhite", srgb("ffffff"), 0.4)
+M["pupil"] = mat("Pupil", srgb("14161a"), 0.3)
+
+def limb_bone(name, L, rad, m):
+    c = add_prim("cylinder", name, m, vertices=18, radius=rad, depth=L, location=(0, L / 2, 0))
+    c.rotation_euler = (math.radians(-90), 0, 0)
+    j0 = add_prim("uv_sphere", name + "j0", m, segments=16, ring_count=8, radius=rad * 1.03, location=(0, 0, 0))
+    j1 = add_prim("uv_sphere", name + "j1", m, segments=16, ring_count=8, radius=rad * 1.03, location=(0, L, 0))
+    ob = join([c, j0, j1], name)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.context.scene.cursor.location = (0, 0, 0)
+    bpy.ops.object.origin_set(type='ORIGIN_CURSOR')
+    smooth_shade(ob); ob.rotation_mode = 'QUATERNION'
+    return ob
+
+ARM_U, ARM_F, LEG_U, LEG_L, HIP_Z = 0.30, 0.28, 0.43, 0.43, 0.85
+def build_hero():
+    H = {}
+    torso = empty("Hero_Torso"); torso.rotation_mode = 'QUATERNION'
+    def tp(kind, nm, m, loc, scale, **kw):
+        o = add_prim(kind, "Hero_" + nm, m, location=loc, **kw); o.scale = scale; smooth_shade(o); o.parent = torso; return o
+    coat = tp("cylinder", "Coat", M["coat_blue"], (0, 0, 0.24), (0.215, 0.155, 0.27), vertices=28); bevel(coat, 0.07, 4)
+    tp("uv_sphere", "ShL", M["coat_blue"], (-0.2, 0, 0.455), (0.075, 0.075, 0.075))
+    tp("uv_sphere", "ShR", M["coat_blue"], (0.2, 0, 0.455), (0.075, 0.075, 0.075))
+    tp("cylinder", "Scarf", M["hat_orange"], (0, 0, 0.525), (0.125, 0.125, 0.04), vertices=20)
+    tp("uv_sphere", "Head", M["skin"], (0, 0.005, 0.675), (0.13, 0.13, 0.14))
+    tp("uv_sphere", "Hat", M["hat_orange"], (0, -0.005, 0.735), (0.142, 0.142, 0.115))
+    tp("uv_sphere", "Pom", M["hat_orange"], (0, -0.005, 0.865), (0.045, 0.045, 0.045))
+    for sx in (-1, 1):
+        tp("uv_sphere", "Eye%d" % sx, M["eye_white"], (sx * 0.05, 0.112, 0.675), (0.03, 0.02, 0.034))
+        tp("uv_sphere", "Pupil%d" % sx, M["pupil"], (sx * 0.05, 0.128, 0.672), (0.014, 0.008, 0.018))
+    H["torso"] = torso
+    for side in ("L", "R"):
+        H["ua" + side] = limb_bone("Hero_UArm" + side, ARM_U, 0.058, M["coat_blue"])
+        H["fa" + side] = limb_bone("Hero_FArm" + side, ARM_F, 0.052, M["coat_blue"])
+        H["ul" + side] = limb_bone("Hero_ULeg" + side, LEG_U, 0.078, M["pants"])
+        H["ll" + side] = limb_bone("Hero_LLeg" + side, LEG_L, 0.066, M["pants"])
+        bt = add_prim("uv_sphere", "Hero_Boot" + side, M["black"], segments=16, ring_count=8, radius=1); bt.scale = (0.085, 0.15, 0.075)
+        smooth_shade(bt); bt.rotation_mode = 'QUATERNION'; H["boot" + side] = bt
+    return H
+HERO = build_hero()
+HAND_S = build_hand("ArmR", True)    # scraper hand (object name kept so the 2D ice-chip anchor still works)
+HAND_O = build_hand("ArmL", False)
+for h_ in (HAND_S, HAND_O): h_["hand"].rotation_mode = 'QUATERNION'
+HERO_ALL = list(HERO.values()) + [HAND_S["hand"], HAND_O["hand"]]
+CLAMPS = []
+
+def _quat(y, z):
+    y = y.normalized(); z = (z - y * z.dot(y)).normalized(); x = y.cross(z)
+    return Matrix((x, y, z)).transposed().to_quaternion()
+def _kq(ob, f, loc, q):
+    ob.location = loc; ob.rotation_quaternion = q
+    ob.keyframe_insert("location", frame=f); ob.keyframe_insert("rotation_quaternion", frame=f)
+def two_bone(S, T, L1, L2, pole, tag=""):
+    d = T - S; dist = d.length; mx = 0.97 * (L1 + L2)
+    if dist > mx:
+        CLAMPS.append((tag, round(dist - mx, 3))); T = S + d.normalized() * mx; d = T - S; dist = mx
+    dist = max(dist, abs(L1 - L2) + 0.01)
+    dn = d.normalized()
+    a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist); h = math.sqrt(max(L1 * L1 - a * a, 0.0))
+    pp = pole - dn * pole.dot(dn)
+    pp = pp.normalized() if pp.length > 1e-5 else Vector((0, 0, -1))
+    return S + dn * a + pp * h, T
+def _frame(hips_xy, F, lean, hipz):
+    Zu = Vector((0, 0, 1)); F = Vector((F[0], F[1], 0)).normalized()
+    U = (Zu + F * lean).normalized(); Y = (F - U * F.dot(U)).normalized(); X = Y.cross(U)
+    return Vector((hips_xy[0], hips_xy[1], hipz)), F, U, Y, X
+def shoulder(hips_xy, F, lean, side, hipz=HIP_Z):
+    hips, F, U, Y, X = _frame(hips_xy, F, lean, hipz)
+    return hips + X * (0.2 if side == "R" else -0.2) + U * 0.455
+def solve_lean(hips_xy, F, wrist, side, lo=0.12, hi=1.15):
+    """lean the torso only as far as needed for the wrist to sit inside 90% reach (body moves, arm never stretches)"""
+    ln = lo
+    while ln < hi and (wrist - shoulder(hips_xy, F, ln, side)).length > 0.9 * (ARM_U + ARM_F): ln += 0.03
+    return ln
+def hero_pose(f, hips_xy, F, lean, hands=None, feet=None, lift=None):
+    """hands: {'L'|'R': (handobj, pos, yaxis, zaxis, weight)}; feet: {'L': Vector, 'R': Vector} ground points"""
+    hands = hands or {}; lift = lift or {}
+    hipz = HIP_Z
+    hips, Fv, U, Y, X = _frame(hips_xy, F, lean, hipz)
+    if feet is None:
+        feet = {"L": Vector((hips.x, hips.y, 0)) - X * 0.11 * Vector((1, 1, 0)), "R": Vector((hips.x, hips.y, 0)) + X * 0.11 * Vector((1, 1, 0))}
+    # drop the hips until both ankles are inside leg reach
+    for _ in range(40):
+        ok = True
+        for sd, sg in (("L", -1), ("R", 1)):
+            hj = Vector((hips_xy[0], hips_xy[1], hipz)) + X * 0.1 * sg
+            if (feet[sd] + Vector((0, 0, 0.09 + lift.get(sd, 0))) - hj).length > 0.95 * (LEG_U + LEG_L): ok = False
+        if ok: break
+        hipz -= 0.01
+    hips, Fv, U, Y, X = _frame(hips_xy, F, lean, hipz)
+    _kq(HERO["torso"], f, hips, _quat(Y, U))
+    used = set(id(v[0]) for v in hands.values())
+    for sd, sg in (("L", -1), ("R", 1)):
+        S = hips + X * 0.2 * sg + U * 0.455
+        idle_w = S - U * 0.50 + Y * 0.10 + X * 0.04 * sg
+        idle_y, idle_z = (-U + Y * 0.25).normalized(), X * sg
+        if sd in hands:
+            hob, pos, ya, za, w = hands[sd]
+            ya = ya.normalized(); wrist = pos - ya * 0.12 * HS
+            wrist = idle_w.lerp(wrist, w); ya = idle_y.lerp(ya, w).normalized(); za = idle_z.lerp(za, w)
+        else:
+            hob = None; wrist, ya, za = idle_w, idle_y, idle_z
+        E, wrist = two_bone(S, wrist, ARM_U, ARM_F, -U * 0.7 - Y * 0.45 + X * 0.45 * sg, "arm%s@%d" % (sd, f))
+        _kq(HERO["ua" + sd], f, S, (E - S).to_track_quat('Y', 'Z'))
+        _kq(HERO["fa" + sd], f, E, (wrist - E).to_track_quat('Y', 'Z'))
+        if hob is None:
+            hob = [h_ for h_ in (HAND_S["hand"], HAND_O["hand"]) if id(h_) not in used][0]; used.add(id(hob))
+        _kq(hob, f, wrist + ya * 0.12 * HS, _quat(ya, za))
+        # legs
+        hj = hips + X * 0.1 * sg
+        ank = feet[sd] + Vector((0, 0, 0.09 + lift.get(sd, 0)))
+        K, ank = two_bone(hj, ank, LEG_U, LEG_L, Y + Vector((0, 0, 0.15)), "leg%s@%d" % (sd, f))
+        _kq(HERO["ul" + sd], f, hj, (K - hj).to_track_quat('Y', 'Z'))
+        _kq(HERO["ll" + sd], f, K, (ank - K).to_track_quat('Y', 'Z'))
+        _kq(HERO["boot" + sd], f, ank + Y * 0.045 - Vector((0, 0, 0.02)), _quat(Vector((Y.x, Y.y, 0)), Vector((0, 0, 1))))
 
 # ---------------------------------------------------------------- neighbour character (S14)
 def build_person():
@@ -899,6 +1027,8 @@ def frost_all(f, val, interp='CONSTANT'):
 
 # default: full frost everywhere, constant
 frost_all(0, 1.3)
+for m_ in (frost_f, frost_s):                                      # snow look, except snowflake crystals in the overnight shots
+    nodekey(m_, "flake", 0, 0.0, 'CONSTANT'); nodekey(m_, "flake", R("S5")[0], 1.0, 'CONSTANT'); nodekey(m_, "flake", R("S7")[0], 0.0, 'CONSTANT')
 nodekey(M["glass_blue"], "frost", 0, 1.3, 'CONSTANT')
 nodekey(M["quilt"], "cover_frost", 0, 0.0, 'CONSTANT')
 
@@ -916,49 +1046,52 @@ vis([LENS, LRING], [(588, 633)])
 vis(PUFFS, [R("S4")])
 vis(BLUE["root"], [R("S14")])
 vis(PERSON, [R("S14")])
-vis([ARM_R["hand"], ARM_R["shoulder"]], [R("S1"), R("S2"), R("S3"), R("S11"), R("S13")])
-vis([ARM_L["hand"], ARM_L["shoulder"]], [R("S7"), R("S13")])
-vis([ARM_R2["hand"], ARM_R2["shoulder"]], [R("S7")])
+vis(HERO_ALL, [R("S1"), R("S2"), R("S3"), R("S7"), R("S11"), R("S13")])
+for _o in [HAND_S["tool"]] + list(HAND_S["tool"].children_recursive): _o.animation_data_clear()
+vis(HAND_S["tool"], [(R("S1")[0], R("S3")[1])])                 # scraper only exists while scraping
 for s in STRIPS.values(): vis(s, [(0, 137)])
 # tool only on scraping shots
-vis(ARM_R["tool"], [R("S1"), R("S2"), R("S3")])
+vis(HAND_S["tool"], [R("S1"), R("S2"), R("S3")])
 
-# ---- scraping (S1-S3): strips grow upward as scraper pushes up
-def scrape_pass(stripname, u, f0, f1, arm=ARM_R, shoulder=(3.0, -2.1, 1.05)):
-    st = STRIPS[stripname]
-    sk(st, "Grow", f0, 0.0, 'LINEAR')
-    for f in range(f0, f1 + 1, 2):
-        t = (f - f0) / max(1, f1 - f0)
-        te = ease(t)
-        sk(st, "Grow", f, te, 'LINEAR')
-        v = 0.98 * te
-        p = ws_point(u, v, 0.06)
-        key(arm["hand"], "location", f, p + Vector((0.0, -0.05, -0.04)), 'LINEAR')
-        # scraper points up the glass
-        up = (ws_point(u, 1, 0) - ws_point(u, 0, 0)).normalized()
-        rq = up.to_track_quat('Y', 'Z')
-        e = rq.to_euler(); e.rotate_axis('Y', math.radians(-15))
-        key(arm["hand"], "rotation_euler", f, e, 'LINEAR')
-    key(arm["shoulder"], "location", f0, Vector(shoulder))
-
-# stagger: S1 strip a (fast), S2 strip b continuing, S3 strip c
-for s in STRIPS.values(): sk(s, "Grow", 0, 0.0, 'CONSTANT')
-# hook: at frame 0 the scrape is already 30% in
-sk(STRIPS["a"], "Grow", 0, 0.3, 'LINEAR')
-scrape_pass("a", 0.66, -8, 30)
-sk(STRIPS["b"], "Grow", 30, 0.0, 'CONSTANT')
-scrape_pass("b", 0.54, 32, 100)
-sk(STRIPS["c"], "Grow", 100, 0.0, 'CONSTANT')
-scrape_pass("c", 0.42, 104, 136)
-sk(STRIPS["a"], "Grow", 136, 1.0, 'CONSTANT'); sk(STRIPS["b"], "Grow", 136, 1.0, 'CONSTANT'); sk(STRIPS["c"], "Grow", 136, 1.0, 'CONSTANT')
+# ---- scraping (S1-S3): a real person stands by the driver door and pushes the scraper across the glass
+HERO_XY = (1.27, -0.45)
+WS_N = CAR["wsn"]
+def blade_pose(row, u):
+    v0, v1 = ROWS[row]; vc = (v0 + v1) / 2
+    d = (ws_point(0, vc) - ws_point(1, vc)).normalized()          # push direction: away from the person
+    ya = (d - WS_N * 0.32).normalized()                           # handle slightly raised off the glass
+    blade = ws_point(u, vc, 0.03)
+    return blade - ya * 0.30 * HS, ya, WS_N                        # hand position, hand axes
+STROKES = [("b", -14, 30), ("a", 38, 74), ("c", 82, 136)]
+for st_ in STRIPS.values(): sk(st_, "Grow", -20, 0.0, 'CONSTANT')
+def scrape_state(f):
+    """returns (hand pos, y axis, z axis) and sets strip growth"""
+    for i, (row, f0, f1) in enumerate(STROKES):
+        if f0 <= f <= f1:
+            te = ease((f - f0) / (f1 - f0)); sk(STRIPS[row], "Grow", f, te, 'LINEAR')
+            return blade_pose(row, U_START + (U_END - U_START) * te)
+        if i + 1 < len(STROKES) and f1 < f < STROKES[i + 1][1]:
+            nrow, nf0, _ = STROKES[i + 1]
+            t = ease((f - f1) / (nf0 - f1))
+            p0, y0, z0 = blade_pose(row, U_END); p1, y1, z1 = blade_pose(nrow, U_START)
+            return p0.lerp(p1, t) + WS_N * 0.14 * math.sin(math.pi * t), y0.lerp(y1, t), z0
+    return blade_pose(STROKES[-1][0], U_END)
+brace = Vector((0.70, -0.16, 1.66))                                # free hand rests on the roof edge
+for f in range(-14, 137):
+    hp_, ya_, za_ = scrape_state(f)
+    wrist = hp_ - ya_ * 0.12 * HS
+    Fh = Vector((-1.0, (wrist.y - HERO_XY[1]) * 0.6, 0))
+    ln = solve_lean(HERO_XY, Fh, wrist, "L")
+    hero_pose(f, HERO_XY, Fh, ln, hands={"L": (HAND_S["hand"], hp_, ya_, za_, 1.0)})   # free arm hangs relaxed (bracing on the roof bent it behind the head)
+for st_ in STRIPS.values(): sk(st_, "Grow", 136, 1.0, 'CONSTANT')
 
 # cameras S1-S3
-camkey(0, (1.7, -3.6, 1.75), ws_point(0.62, 0.55), 34)   # hook: close, fast push
-camkey(50, (1.3, -3.0, 1.6), ws_point(0.6, 0.55), 34)
-camkey(51, (0, -6.6, 1.9), (0, 0, 0.2), 42)             # S2 wide front
-camkey(103, (0, -6.0, 1.85), (0, 0, 0.2), 42)
-camkey(104, (-1.4, -3.4, 1.9), ws_point(0.45, 0.5), 32)   # S3 close other side
-camkey(136, (-1.1, -3.0, 1.8), ws_point(0.47, 0.52), 32)
+camkey(0, (-1.75, -3.5, 2.0), ws_point(0.66, 0.5) + Vector((0.1, 0, 0.1)), 34)   # hook: person scraping, face to camera
+camkey(50, (-1.4, -3.05, 1.9), ws_point(0.66, 0.5) + Vector((0.1, 0, 0.1)), 34)
+camkey(51, (0.25, -6.9, 1.95), (0.25, 0, 0.25), 42)            # S2 wide front (person fully in frame)
+camkey(103, (0.25, -6.3, 1.9), (0.25, 0, 0.25), 42)
+camkey(104, (0.1, -3.7, 2.1), ws_point(0.62, 0.3) + Vector((0.15, 0, 0)), 36)    # S3 close front
+camkey(136, (0.15, -3.3, 2.0), ws_point(0.62, 0.3) + Vector((0.15, 0, 0)), 36)
 
 # ---- S4: idling, headlights on, defrost blobs grow, exhaust puffs
 a, b = R("S4")
@@ -997,17 +1130,17 @@ camkey(a, (0, -6.0, 2.3), (0, -0.2, 0.45), 42); camkey(b - 1, (0, -5.4, 2.25), (
 a, b = R("S7")
 frost_all(a, 0.0, 'CONSTANT')
 sk(TOWEL, "Drape", 0, 0.0, 'CONSTANT'); sk(TOWEL, "Drape", a, 0.0); sk(TOWEL, "Drape", a + 30, 1.0); sk(TOWEL, "Drape", b, 1.0)
-camkey(a, (0, -6.0, 2.0), (0, 0, 0.25), 42); camkey(b - 1, (0, -5.4, 1.95), (0, 0, 0.25), 42)
-for arm, u, sh in ((ARM_L, 0.1, (-2.4, -3.2, 0.9)), (ARM_R2, 0.9, (2.4, -3.2, 0.9))):
-    key(arm["shoulder"], "location", a, Vector(sh))
-    for f in range(a, a + 42, 3):
-        t = min(1, (f - a) / 30)
-        v = 1.05 - 1.1 * ease(t)
-        p = ws_point(u, max(v, -0.05), 0.09)
-        key(arm["hand"], "location", f, p, 'LINEAR')
-        key(arm["hand"], "rotation_euler", f, Euler((math.radians(-60), 0, math.radians(180 if u < 0.5 else 180))), 'LINEAR')
-    # hands retreat
-    key(arm["hand"], "location", a + 54, Vector(sh) + Vector((0, 0.5, 0.4)))
+camkey(a, (0.25, -6.8, 2.0), (0.25, 0, 0.25), 42); camkey(b - 1, (0.25, -6.2, 1.95), (0.25, 0, 0.25), 42)
+dT = (ws_point(0, 0.5) - ws_point(1, 0.5)).normalized()
+for f in range(a, b):
+    t = min(1, (f - a) / 30); v = 1.05 - 1.1 * ease(t)
+    w = 1.0 if f < a + 36 else max(0.0, 1 - (f - a - 36) / 10)       # let go, arms relax to the sides
+    hL = ws_point(1.0, max(v, -0.04), 0.07); hR = ws_point(1.0, min(max(v, -0.04) + 0.3, 1.04), 0.07)
+    ya = (dT - WS_N * 0.25).normalized()
+    wr = hL - ya * 0.12 * HS
+    Fh = Vector((-1.0, (wr.y - HERO_XY[1]) * 0.5, 0))
+    ln = solve_lean(HERO_XY, Fh, wr, "L") * w + 0.1 * (1 - w)
+    hero_pose(f, HERO_XY, Fh, ln, hands={"L": (HAND_S["hand"], hL, ya, WS_N, w), "R": (HAND_O["hand"], hR, ya, WS_N, w)})
 # wipers flip up then down onto towel
 for w in CAR["wipers"]:
     r0 = w.rotation_euler.copy()
@@ -1069,17 +1202,24 @@ camkey(a, (0.35, -4.6, 1.5), (0.35, 0, 0.65), 32); camkey(b - 1, (0.35, -4.2, 1.
 a, b = R("S11")
 mc = COV["mcs"][0]  # left mirror (sx=-1)
 mloc = mc.location.copy(); msc = mc.scale.copy()
-key(mc, "location", a, mloc + Vector((-0.4, 0.45, 0.05))); key(mc, "scale", a, msc * 1.15)
-key(mc, "location", a + 22, mloc); key(mc, "scale", a + 22, msc * 1.0)
-key(mc, "location", b, mloc)
-key(ARM_R["shoulder"], "location", a, Vector((-2.0, 1.0, 1.1)))
-key(ARM_R["hand"], "location", a, mloc + Vector((-0.55, 0.55, 0.05)))
-key(ARM_R["hand"], "rotation_euler", a, Euler((0, math.radians(90), math.radians(-90))))
-key(ARM_R["hand"], "location", a + 22, mloc + Vector((-0.2, 0.12, 0.0)))
-key(ARM_R["hand"], "location", a + 34, mloc + Vector((-0.24, 0.16, 0.0)))
-key(ARM_R["hand"], "location", b, mloc + Vector((-0.7, 0.8, 0.1)))
-camkey(a, (-2.2, -3.4, 2.1), (-0.8, -0.8, 1.0), 42); camkey(b - 1, (-2.0, -3.1, 2.0), (-0.85, -0.8, 1.02), 42)
+HX2 = (-1.66, -0.12)
+c_start = mloc + Vector((-0.28, 0.28, 0.1))
+for f in range(a, b):
+    t = ease(min(1, (f - a) / 22))
+    cpos = c_start.lerp(mloc, t)
+    mc.location = cpos; mc.keyframe_insert("location", frame=f)
+    mc.scale = msc * (1.15 - 0.15 * t); mc.keyframe_insert("scale", frame=f)
+    w = 1.0 if f < a + 34 else max(0.0, 1 - (f - a - 34) / 10)
+    Fh = Vector((mloc.x - HX2[0], mloc.y - HX2[1], 0))
+    ya = Vector((Fh.x, Fh.y, 0)).normalized()
+    hp_ = cpos - ya * 0.17 + Vector((0, 0, 0.01))
+    wr = hp_ - ya * 0.12 * HS
+    ln = solve_lean(HX2, Fh, wr, "R") * w + 0.1 * (1 - w)
+    hero_pose(f, HX2, Fh, ln, hands={"R": (HAND_O["hand"], hp_, ya, Vector((0, 0, 1)), w)})
+camkey(a, (-2.5, -3.5, 1.95), (-1.05, -0.7, 1.05), 40); camkey(b - 1, (-2.3, -3.2, 1.9), (-1.08, -0.72, 1.07), 40)
 
+for fl_ in COV["flaps"]:
+    fl_.animation_data_clear(); vis(fl_, [R("S9"), R("S10"), R("S12")])
 # ---- S12: night - frost forms on the cover, lens reveals clear glass beneath
 a, b = R("S12")
 nodekey(M["quilt"], "cover_frost", a, 0.0, 'LINEAR'); nodekey(M["quilt"], "cover_frost", a + 28, 1.2, 'CONSTANT')
@@ -1091,25 +1231,42 @@ camkey(a, (0, -6.6, 2.1), (0, 0, 0.25), 42); camkey(b - 1, (0, -5.4, 2.0), (0, -
 
 # ---- S13: morning - hands pull cover off (slides right & up), mirror covers removed, clear glass
 a, b = R("S13")
-key(croot, "location", a, Vector((0, 0, 0)))
-key(croot, "location", a + 8, Vector((0, 0, 0.03)))
-key(croot, "location", a + 26, Vector((3.4, -0.6, 0.9)))
-key(croot, "rotation_euler", a + 8, Euler((0, 0, 0)))
-key(croot, "rotation_euler", a + 26, Euler((0, math.radians(-25), math.radians(-12))))
+G1, G2 = ws_point(0.99, 0.62, 0.05), ws_point(0.99, 0.30, 0.05)
+feet = {"L": Vector((HERO_XY[0], HERO_XY[1] - 0.11, 0)), "R": Vector((HERO_XY[0], HERO_XY[1] + 0.11, 0))}
+swing = {}   # side -> (f_start, from, to)
+for f in range(a, b):
+    e = ease(min(1, max(0, (f - (a + 8)) / 24)))
+    loc = Vector((1.75 * e, -0.15 * e, 0.03 + 0.12 * math.sin(math.pi * e) - 0.25 * e))
+    rot = Euler((0, math.radians(-72) * e, math.radians(-8) * e))
+    croot.location = loc; croot.rotation_euler = rot
+    croot.keyframe_insert("location", frame=f); croot.keyframe_insert("rotation_euler", frame=f)
+    Mx = Matrix.Translation(loc) @ rot.to_matrix().to_4x4()
+    g1, g2 = Mx @ G1, Mx @ G2
+    reach_t = ease(min(1, (f - a) / 7))                       # first reach in and grab the edge
+    hx = max(HERO_XY[0], (g1.x + g2.x) / 2 + 0.40)          # body follows the hands (never the reverse)
+    hxy = (hx, HERO_XY[1])
+    # stepping: planted foot stays fixed, swing foot lifts and moves back with the body
+    lift = {}
+    for sd in ("L", "R"):
+        if sd in swing:
+            fs, p0, p1 = swing[sd]; tt = (f - fs) / 6
+            if tt >= 1: feet[sd] = p1; del swing[sd]
+            else: feet[sd] = p0.lerp(p1, ease(tt)); lift[sd] = 0.09 * math.sin(math.pi * tt)
+    if not swing:
+        far = max(("L", "R"), key=lambda sd_: hx - feet[sd_].x)
+        if hx - feet[far].x > 0.2:
+            swing[far] = (f, feet[far].copy(), Vector((hx + 0.24, feet[far].y, 0)))
+    Fh = Vector((-1, 0, 0))
+    ya = Vector((-1, 0, -0.35)).normalized()
+    wr = g1 - ya * 0.12 * HS
+    ln = solve_lean(hxy, Fh, wr, "L") * reach_t + 0.1 * (1 - reach_t)
+    hero_pose(f, hxy, Fh, ln, hands={"L": (HAND_S["hand"], g2 + Vector((0.05, 0, 0.02)), ya, Vector((0, 0, 1)), reach_t),
+                                     "R": (HAND_O["hand"], g1 + Vector((0.05, 0, 0.02)), ya, Vector((0, 0, 1)), reach_t)},
+              feet={k_: v_.copy() for k_, v_ in feet.items()}, lift=lift)
 for mcx in COV["mcs"]:
     l0 = mcx.location.copy()
     key(mcx, "location", a, l0); key(mcx, "location", a + 20, l0); key(mcx, "location", a + 30, l0 + Vector((math.copysign(0.6, l0.x), -0.4, 0.5)))
     s0_ = mcx.scale.copy(); key(mcx, "scale", a + 20, s0_); key(mcx, "scale", a + 30, s0_ * 0.01)
-key(ARM_R["shoulder"], "location", a, Vector((3.2, -3.0, 0.8)))
-key(ARM_R["hand"], "location", a, ws_point(1.02, 0.55, 0.1))
-key(ARM_R["hand"], "rotation_euler", a, Euler((math.radians(-70), 0, math.radians(90))))
-key(ARM_R["hand"], "location", a + 8, ws_point(1.02, 0.55, 0.12))
-key(ARM_R["hand"], "location", a + 26, Vector((3.5, -0.7, 2.0)))
-key(ARM_L["shoulder"], "location", a, Vector((3.0, -3.4, 0.4)))
-key(ARM_L["hand"], "location", a, ws_point(1.0, 0.2, 0.1))
-key(ARM_L["hand"], "rotation_euler", a, Euler((math.radians(-70), 0, math.radians(90))))
-key(ARM_L["hand"], "location", a + 8, ws_point(1.0, 0.2, 0.12))
-key(ARM_L["hand"], "location", a + 26, Vector((3.4, -0.9, 1.6)))
 # lights blink "go"
 hl.default_value = 0; hl.keyframe_insert("default_value", frame=a + 34)
 hl.default_value = 14; hl.keyframe_insert("default_value", frame=a + 37)
@@ -1117,7 +1274,7 @@ hl.default_value = 0; hl.keyframe_insert("default_value", frame=a + 41)
 hl.default_value = 14; hl.keyframe_insert("default_value", frame=a + 44)
 hl.default_value = 14; hl.keyframe_insert("default_value", frame=b - 1)
 hl.default_value = 0; hl.keyframe_insert("default_value", frame=b + 46)
-camkey(a, (0, -6.2, 1.95), (0, 0, 0.2), 42); camkey(b - 1, (0, -5.6, 1.9), (0, 0, 0.2), 42)
+camkey(a, (0.35, -6.9, 1.95), (0.35, 0, 0.25), 42); camkey(b - 1, (0.35, -6.4, 1.9), (0.35, 0, 0.25), 42)
 
 # ---- S14: side street - neighbour scraping blue car, red car drives away left
 a, b = R("S14")
@@ -1191,4 +1348,6 @@ sc.render.image_settings.color_depth = '8'
 sc.render.film_transparent = False
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "windshield_ad.blend"))
+import collections
+print("LIMB CLAMPS:", len(CLAMPS), collections.Counter(c[0].split("@")[0] + ":" + str(int(c[0].split("@")[1]) // 50 * 50) for c in CLAMPS), max([c[1] for c in CLAMPS] or [0]))
 print("BUILD OK")

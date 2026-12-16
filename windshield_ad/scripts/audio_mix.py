@@ -99,25 +99,16 @@ def drive(at, sec, g=0.4):
     e = env(len(x), 0.1, 0.5, 1) * np.linspace(1, 0.4, len(x))
     add(sfx, lp(x, 600) * e, at, g)
 
-# transitions
-for s in SHOT_START[1:]:
-    whoosh(fr(s), 0.3, 0.22)
-# hook: scraping from frame 0
-scrape(0.0, 1.65, 0.55); scrape(fr(51) + 0.1, 0.6, 0.25); scrape(fr(104), 1.05, 0.55)
-for k in range(8): tick(fr(51) + 0.1 + k * 0.2, 0.22)
-idle(fr(137), 1.8, 0.5); clack(fr(137) + 0.05, 0.25, 0.6)
-shimmer(fr(191), 1.4, 0.16); crackle(fr(191) + 0.2, 1.2, 0.18)
-shimmer(fr(234) + 0.3, 1.6, 0.12)
-whoosh(fr(296) + 0.3, 0.5, 0.3, up=False)
-pop(fr(359) + 0.05, 0.4); shimmer(fr(359) + 0.6, 0.7, 0.18)
-whoosh(fr(423), 0.35, 0.35, up=False)
-for k in range(4): clack(fr(423 + 14 + k * 2), 0.45, 1.0 + 0.08 * k)
-thunk(fr(468 + 22), 0.8)
-whoosh(fr(515) + 0.35, 0.45, 0.25); clack(fr(515 + 22), 0.2, 0.7)
-crackle(fr(570), 1.0, 0.2); pop(fr(588), 0.3, 700, 1800)
-whoosh(fr(633 + 8), 0.55, 0.45); chirp(fr(633 + 34))
-drive(fr(688), 1.5, 0.5)
-pop(fr(734), 0.4); ding(fr(734 + 16), 0.3)
+# MINIMAL SFX (v2): only sounds tied to an action you can see. No per-cut whooshes, clock ticks, shimmer,
+# crackle, chirp, engine idle or drive-off: they were distracting. Everything is low-passed and kept quiet.
+import importlib.util
+_sp = importlib.util.spec_from_file_location("snow_opts", f"{ROOT}/scripts/snow_scrape_options.py"); _so = importlib.util.module_from_spec(_sp); _sp.loader.exec_module(_so)
+add(sfx, _so.make("fwump_and_slide"), 0.0, 0.9)                      # user's pick: snow option 6, timed to the 3 strokes
+for k in range(4): clack(fr(423 + 14 + k * 2), 0.30, 1.0 + 0.08 * k)   # magnets snapping on
+thunk(fr(468 + 22), 0.6)                                               # door closing on the flap
+whoosh(fr(633 + 8), 0.55, 0.28)                                        # cover pulled off
+pop(fr(734), 0.25)                                                     # product card
+sfx = lp(sfx, 5000, 4)
 # caption pops (very soft)
 T = json.load(open(f"{ROOT}/audio/timing.json"))
 
@@ -176,5 +167,7 @@ st = np.stack([mix, mix], 1)
 # slight stereo width on music/sfx
 st[:, 0] += (mix_m * 0.04 * fade); st[:, 1] -= (mix_m * 0.04 * fade)
 sf.write(f"{ROOT}/audio/final_mix.wav", st, SR)
+vm = voice * 0.95 + mix_m * fade; vm = vm / np.abs(vm).max() * 0.89
+sf.write(f"{ROOT}/audio/voice_music_only.wav", np.stack([vm, vm], 1), SR)   # for adding your own SFX in an editor
 sf.write(f"{ROOT}/audio/sfx_only.wav", sfx / (np.abs(sfx).max() + 1e-9) * 0.8, SR)
 print("mixed", DUR)
