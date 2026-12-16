@@ -59,3 +59,7 @@ Apply all of them from the start on later videos so they never need fixing again
 29. View a contact sheet of every shot before delivering; run ffprobe, loudness and dark-frame checks.
 30. When the user sends a reference frame, match it (the snow layer and snowflake crystals came from the
     reference video).
+
+## From now on: 2D only
+31. All new videos are **2D** (Pillow/cairo frames + ffmpeg), about 20–40× faster than the 3D Cycles render.
+    The full brief that every new video chat receives is `VIDEO_BRIEF_2D_TEMPLATE.md`.
