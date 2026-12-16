@@ -36,3 +36,9 @@ python scripts/render_frames.py windshield_ad.blend <frames> 100 0-358,423-733 s
 python scripts/audio_mix.py                              # music + sfx + voice -> audio/final_mix.wav
 scripts/assemble.sh <frames> <comp_dir>                  # overlays + encode
 ```
+
+## v2 re-polish
+- Full rigged person (fixed-length IK limbs) replaces the stretchy arm; also places the towel, fits the mirror cover and peels the cover.
+- Morning shots: soft white snow layer. Overnight shots: icy-blue frozen glaze with snowflake crystals (`scripts/make_flakes.py` -> `assets/frost_flakes.png`).
+- Minimal SFX: snow scrape (option 6 of `audio/snow_scrape_options/`), magnet clicks, door thunk, cover whoosh, card pop. `audio/voice_music_only.wav` has no SFX.
+- Rules learned are in `../VIDEO_FIXES_CHECKLIST.md`.
