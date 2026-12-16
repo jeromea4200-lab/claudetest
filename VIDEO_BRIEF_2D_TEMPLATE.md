@@ -79,3 +79,14 @@ Rules here come from real problems in `windshield_ad/` (see `VIDEO_FIXES_CHECKLI
   the scratchpad, not the repo.
 - Start every reply by restating the user's message as a clear professional prompt (user preference).
 - Work with no questions once the brief is given; make sensible choices and list them at the end.
+
+## Messenger workflow (how each new video chat is started)
+- The user sends a reference video and/or idea in the main chat. The main chat copies the reference video,
+  listing photos and any screenshots into `references/<product_slug>/` on branch `claude/jolly-mayer-2yj06d`
+  and pushes them, so the new chat can open them (new chats cannot see uploads from another chat).
+- The main chat studies the reference first (frame-by-frame contact sheets, caption text and timing,
+  shot list, length) and writes those facts into the per-video section, so the new chat gets precise
+  numbers rather than a vague description.
+- Each new chat is started with **model `opus` (Claude Opus 5.5) at effort `high`**, checked out at branch
+  `claude/jolly-mayer-2yj06d`, titled `<Product> 2D TikTok ad`, with this whole file plus the per-video
+  section as its first message.
