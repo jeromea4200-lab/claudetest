@@ -197,9 +197,10 @@ def frost_glass(name, frost_key):
     L.new(tc.outputs["UV"], img.inputs["Vector"])
     sepi = N.new("ShaderNodeSeparateColor"); L.new(img.outputs["Color"], sepi.inputs[0])
     fgrow = math_('MULTIPLY', math_('SUBTRACT', math_('MULTIPLY', grow.outputs[0], 0.9), sepi.outputs[1]), 7, clamp=True)
-    fmask = math_('MULTIPLY', math_('MULTIPLY', sepi.outputs[0], fgrow), 1.0, clamp=True)
-    haze = math_('MULTIPLY', math_('MULTIPLY', grow.outputs[0], 0.10, clamp=True), n1.outputs["Fac"])     # faint fog between crystals
-    fmask = math_('MAXIMUM', fmask, haze)
+    cryst = math_('MULTIPLY', math_('MULTIPLY', sepi.outputs[0], fgrow), 1.0, clamp=True)
+    # frozen-over film between the crystals: pale icy-blue glaze that thickens as the night goes on
+    haze = math_('MULTIPLY', math_('MULTIPLY', grow.outputs[0], 0.42, clamp=True), math_('ADD', math_('MULTIPLY', n1.outputs["Fac"], 0.7), 0.35))
+    fmask = math_('MAXIMUM', cryst, haze)
     # ---- snow coverage: grows from the glass edges inward
     sep = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["UV"], sep.inputs[0])
     emin = math_('MINIMUM', math_('PINGPONG', sep.outputs[0], 0.5), math_('PINGPONG', sep.outputs[1], 0.5))
@@ -210,10 +211,15 @@ def frost_glass(name, frost_key):
     # ---- frost shader shared by both looks
     f = N.new("ShaderNodeBsdfPrincipled")
     f.inputs["Roughness"].default_value = 0.55; f.inputs["Subsurface Weight"].default_value = 0.25
-    col = N.new("ShaderNodeMix"); col.data_type = 'RGBA'; col.inputs[7].default_value = (*srgb("eef6ff"), 1)
-    L.new(flk.outputs[0], col.inputs[0]); L.new(scol.outputs[0], col.inputs[6])
+    ice = N.new("ShaderNodeMix"); ice.data_type = 'RGBA'                     # icy blue: blue glaze -> bright cyan-white crystal cores
+    ice.inputs[6].default_value = (*srgb("4f9fe0"), 1); ice.inputs[7].default_value = (*srgb("c9ecff"), 1)
+    L.new(cryst, ice.inputs[0])
+    col = N.new("ShaderNodeMix"); col.data_type = 'RGBA'
+    L.new(flk.outputs[0], col.inputs[0]); L.new(scol.outputs[0], col.inputs[6]); L.new(ice.outputs[2], col.inputs[7])
+    L.new(mixv(flk.outputs[0], math_('ADD', 0.55, 0.0), math_('ADD', 0.18, 0.0)), f.inputs["Roughness"])   # ice is glossier than snow
+    L.new(math_('MULTIPLY', flk.outputs[0], 0.6), f.inputs["Coat Weight"])
     L.new(col.outputs[2], f.inputs["Base Color"]); L.new(col.outputs[2], f.inputs["Emission Color"])
-    L.new(math_('ADD', mixv(flk.outputs[0], math_('MULTIPLY', spark, 1.6), math_('MULTIPLY', sepi.outputs[0], 0.55)), 0.14), f.inputs["Emission Strength"])
+    L.new(math_('ADD', mixv(flk.outputs[0], math_('MULTIPLY', spark, 1.6), math_('ADD', math_('MULTIPLY', cryst, 0.75), 0.25)), 0.14), f.inputs["Emission Strength"])
     hgt = mixv(flk.outputs[0], math_('ADD', math_('MULTIPLY', n1.outputs["Fac"], 1.0), math_('MULTIPLY', n2.outputs["Fac"], 0.12)), sepi.outputs[0])
     bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.5; bump.inputs["Distance"].default_value = 0.02
     L.new(hgt, bump.inputs["Height"]); L.new(bump.outputs[0], f.inputs["Normal"])
