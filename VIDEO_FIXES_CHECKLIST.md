@@ -15,6 +15,8 @@ Apply all of them from the start on later videos so they never need fixing again
 6. **Props only exist while used.** Hide the scraper outside the scraping shots (it was still in the hand
    while peeling the cover).
 7. **Feet stay planted**; when the person must travel, step one foot at a time.
+8a. **Cap the torso lean (about 27°)** so the head never dips over or into the car. For a far reach, shift the
+    hips toward the car with the feet planted, then lean, then shorten the stroke; never fold the body over.
 8. Log every frame where IK had to clamp (`LIMB CLAMPS:` in the build output) and look at those frames.
 
 ## Snow / frost / ice look

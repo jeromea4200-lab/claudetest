@@ -665,7 +665,7 @@ def strip_up(name, u0, u1, vbot, vtop, matx, off=0.004):
     for i, p in enumerate(pts_full): k.data[i].co = p
     return ob
 
-U_START, U_END = 0.88, 0.42
+U_START, U_END = 0.88, 0.48
 ROWS = {"a": (0.64, 0.92), "b": (0.36, 0.64), "c": (0.08, 0.36)}
 def strip_side(name, v0, v1, matx, off=0.004):
     full = [ws_point(U_END, v0, off), ws_point(U_START, v0, off), ws_point(U_START, v1, off), ws_point(U_END, v1, off)]
@@ -1083,12 +1083,23 @@ def scrape_state(f):
             return p0.lerp(p1, t) + WS_N * 0.14 * math.sin(math.pi * t), y0.lerp(y1, t), z0
     return blade_pose(STROKES[-1][0], U_END)
 brace = Vector((0.70, -0.16, 1.66))                                # free hand rests on the roof edge
+LEAN_MAX = 0.50                                                    # torso never tips more than ~27 deg: head stays outside the car
+HX_NEAR = 1.06                                                     # hips may shift in until the coat touches the fender
+_F0 = Vector((-1.0, 0, 0)); _X0 = _frame(HERO_XY, _F0, 0.12, HIP_Z)[4]
+FEET_S = {"L": Vector((HERO_XY[0] - 0.02, HERO_XY[1], 0)) - _X0 * 0.14, "R": Vector((HERO_XY[0] - 0.02, HERO_XY[1], 0)) + _X0 * 0.14}   # planted
+_short = 0.0
 for f in range(-14, 137):
     hp_, ya_, za_ = scrape_state(f)
     wrist = hp_ - ya_ * 0.12 * HS
-    Fh = Vector((-1.0, (wrist.y - HERO_XY[1]) * 0.6, 0))
-    ln = solve_lean(HERO_XY, Fh, wrist, "L")
-    hero_pose(f, HERO_XY, Fh, ln, hands={"L": (HAND_S["hand"], hp_, ya_, za_, 1.0)})   # free arm hangs relaxed (bracing on the roof bent it behind the head)
+    hx = HERO_XY[0]; hy = HERO_XY[1]
+    while True:                                                    # far reach = shift the hips toward the car first, lean second
+        Fh = Vector((-1.0, (wrist.y - hy) * 0.6, 0))
+        ln = solve_lean((hx, hy), Fh, wrist, "L", hi=LEAN_MAX)
+        if ln < LEAN_MAX or hx <= HX_NEAR: break
+        hx -= 0.01
+    _short = max(_short, (wrist - shoulder((hx, hy), Fh, ln, "L")).length - 0.97 * (ARM_U + ARM_F))
+    hero_pose(f, (hx, hy), Fh, ln, hands={"L": (HAND_S["hand"], hp_, ya_, za_, 1.0)}, feet=FEET_S)
+print("SCRAPE worst reach shortfall %.3f" % _short)
 for st_ in STRIPS.values(): sk(st_, "Grow", 136, 1.0, 'CONSTANT')
 
 # cameras S1-S3
