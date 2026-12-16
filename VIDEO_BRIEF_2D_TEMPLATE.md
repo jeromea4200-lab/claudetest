@@ -13,6 +13,14 @@ Rules here come from real problems in `windshield_ad/` (see `VIDEO_FIXES_CHECKLI
   8 frames) is fine.
 - **Loudness** about −14 LUFS integrated, true peak under −1 dBTP.
 
+## Default tone: informed, not sold to
+- Unless the user asks for a hard-sell ad, videos read as **honest, useful explainers**: lead with the problem
+  and how things work, use **at least two comparisons** (e.g. the usual workaround vs the product, when it is
+  worth it vs when it is not), and keep product specs light (at most two small on-screen fact chips).
+- Say honestly when the product is NOT needed; it builds trust. No price, brand name, "buy now", discounts,
+  ratings, hype words or exclamation marks. The only nudge is a soft last line such as "There's one linked on
+  this video."
+
 ## 2D production method (fast on a weak CPU, no GPU)
 - Draw every frame in Python (Pillow; pycairo or skia-python allowed for anti-aliased vectors), then encode
   with ffmpeg. **No Blender, no 3D.** Target under 1 s per frame; compose frames in 4 parallel processes.
