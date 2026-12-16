@@ -146,7 +146,7 @@ def chips(base, f, src, seed):
     if src is None: return
     d = ImageDraw.Draw(base)
     rnd = random.Random(seed)
-    for k in range(26):
+    for k in range(14):
         birth = f - rnd.randint(0, 9)
         age = f - birth
         ang = rnd.uniform(-2.6, -0.5); sp = rnd.uniform(9, 22)
@@ -154,8 +154,7 @@ def chips(base, f, src, seed):
         y = src[1] + math.sin(ang) * sp * age + 1.1 * age * age
         r = rnd.uniform(3, 8) * (1 - age / 12)
         if r <= 0.5: continue
-        pts = [(x + r * math.cos(a), y + r * math.sin(a) * 0.7) for a in (0.2, 2.1, 4.0)]
-        d.polygon(pts, fill=(235, 245, 255, 235), outline=(170, 200, 230, 255))
+        d.ellipse([x - r, y - r * 0.85, x + r, y + r * 0.85], fill=(248, 251, 255, 235))      # soft snow puffs, not ice shards
 
 # ------------------------------------------------------------------ clock (S2)
 def clock(base, f, a, b):
@@ -336,7 +335,7 @@ def compose(f):
         an = A[str(f)]
         if sh in ("S1", "S2", "S3"):
             sc_ = an.get("scraper")
-            if sc_ and 0 <= sc_[0] <= W: chips(base, f, (sc_[0], sc_[1]), f)
+            if sc_ and 0 <= sc_[0] <= W and any(f0 + 3 <= f <= f1 for f0, f1 in ((-14, 30), (38, 74), (82, 136))): chips(base, f, (sc_[0], sc_[1]), f)   # only while the blade is pushing
         snow(base, f, 1.0 if sh in NIGHT else 0.6, sh in NIGHT)
         if sh == "S2": clock(base, f, a, b)
         if sh == "S5":
