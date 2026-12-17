@@ -1,4 +1,4 @@
-# Shot logic for the heated-jacket explainer (brief v2): scenes, overlay layout data and frame compositing.
+# Shot logic for the heated-jacket explainer (brief v3: thermal only in the hook, no split screens, one label at a time): scenes, overlay layout data and frame compositing.
 # layout(f) returns overlay boxes + subject boxes without drawing, so check_layout.py can test every frame fast.
 import json, math, os, sys
 from PIL import Image, ImageDraw, ImageFilter
@@ -9,13 +9,15 @@ from assets_2d.effects.thermal import th, thermal_rgb, add_heat
 from assets_2d.effects.wisps import wisps
 from assets_2d.effects.snow import snow, THERMAL_SNOW
 from assets_2d.effects.breath import breath_puffs
+from assets_2d.effects.frost import frost
+from assets_2d.effects.wipe import soft_wipe
 from assets_2d.characters.house import person_front, person_side, person_bbox, flat_pal, th_pal
 from assets_2d.characters.poses import blink, shiver_offset as shiver
 from assets_2d.clothing.coats import LAYER_STACK
 from assets_2d.products import heated_jacket as HJ
 from assets_2d.props.dog import dog_side, lead, DOG_TH
 from assets_2d.props.shovel import shovel_geo, draw_shovel, stuck_shovel
-from assets_2d.props.hand_warmers import hand_warmer_heat
+from assets_2d.props.hand_warmers import hand_warmer_glow_flat
 from assets_2d.props.scale_icon import scale_icon
 from assets_2d.props.bus_shelter import bus_shelter as bus_stop, street_lamp
 from assets_2d.scenes.street import env_pal, sky_ground, buildings
@@ -43,20 +45,44 @@ def word_frame(word, after=0.0):
             if w["w"].strip("?,.").lower() == word and w["t0"] >= after: return int(math.floor(w["t0"] * FPS + 0.5))
     raise KeyError(word)
 
-S7 = SHOTS[6][1]
+
+# ------------------------------------------------------------------ timing anchors (from the real audio)
 CUT_GAMES = word_frame("games"); CUT_COMMUTE = word_frame("commutes"); CUT_WORK = word_frame("outdoor")
-CUT_TILES = word_frame("real") - 3                # starts on "a real difference"
+HOLD = word_frame("real") - 3                     # "a real difference": hold the last vignette and push in
 LAYER_EVENTS = [word_frame("pile"), word_frame("pile") + 12, word_frame("pile") + 24]   # 3 puffs on "pile on layers"
-HALF = 532; GAP = 16; RX0 = HALF + GAP
+CUT_POCKETS = word_frame("hand")                  # close-up of hands in pockets on "(or use) hand warmers"
+ONE_SPOT = word_frame("that", after=8.5)          # "that heat one spot"
+S2_STOP = word_frame("but", after=4.9)            # stops at the bus stop on "but freezing"
+S2_LABEL = word_frame("freezing") + 2
+S4_THIN = word_frame("thin"); S4_CORE = word_frame("your", after=12.0)
+S4_CARD_IN = word_frame("work", after=10.0); S4_CARD_OUT = S4_THIN + 16
+S4_CHIP1 = S4_CORE + 2; S4_CHIP2 = word_frame("no", after=13.0) + 6
+WIPE = 6                                          # last frames of shot 1: thermal -> normal colours
 
-
-# ------------------------------------------------------------------ palettes in thermal
-def hero_heated_th(): return HJ.thermal_palette("high")
-def bystander_th(k=1.0): return th_pal(coat=lerp(0.36, 0.27, k), face=lerp(0.74, 0.62, k), hand=lerp(0.40, 0.31, k), head=0.3)
+# ------------------------------------------------------------------ characters (flat)
+HERO = flat_pal("hero_coat")
+HERO_JACKET = flat_pal("hero_heated")
+BYSTANDER = dict(flat_pal("hero_coat"), coat=hexc("8a7f74"), line=hexc("6f665d"), zip=hexc("5e564f"), hood=hexc("7c7268"),
+                 button=hexc("6f665d"), pants=hexc("3a3440"))
 BYSTANDER_POSE = dict(beanie=False, scarf=False, hood_up=True, arms="hug", hunch=1.0, mouth="shiver")
 
-# ------------------------------------------------------------------ shot scenes (return RGB 1080x1920)
-def s1_scene(lt, n):
+def cold_pose(k, lt, seed=0):
+    """k: 0 = fine, 1 = freezing (hunched, hugging, chattering)"""
+    p = dict(hunch=k, arms="hug" if k > 0.3 else "hang", mouth="shiver" if k > 0.45 else "flat", blink=blink(lt, 55, 10 + seed))
+    return p, shiver(lt, 2.0 * k, seed)
+
+def cold_fx(base, A, s, lt, k_breath, k_frost, seed=5):
+    breath_puffs(base, A["mouth"], lt, amount=k_breath, scale=s / 0.85)
+    frost(base, A, s, k_frost, seed)
+
+def flat_bus_stop(cx=540, build_off=0.0, dusk=False, lamp_x=None):
+    cv = Cv(W, H, 2, "RGB"); e = env_pal(False, dusk=dusk)
+    sky_ground(cv, e); buildings(cv, e, off=build_off); bus_stop(cv, e, cx)
+    if lamp_x is not None: street_lamp(cv, e, lamp_x)
+    return cv, e
+
+# ------------------------------------------------------------------ shot 1: thermal hook, soft wipe to normal colours
+def s1_thermal(lt, n):
     cv = Cv(W, H, 1, "L"); e = env_pal(True)
     sky_ground(cv, e); buildings(cv, e); bus_stop(cv, e, 520); street_lamp(cv, e, 70, thermal=True)
     k = ease_io(lt / n)
@@ -67,27 +93,46 @@ def s1_scene(lt, n):
                (A["neck"][0], A["neck"][1] - 10, 20)], lt + 30, strength=1.15)
     return thermal_rgb(cv.im)
 
-def s2_scene(lt, n):
-    L = Cv(HALF, H, 1, "L"); e = env_pal(True)
-    sky_ground(L, e, off=lt * 9); buildings(L, e, off=lt * 4); park(L, e, off=lt * 9, thermal=True)
-    person_side(L, 260, 1170, 0.78, th_pal(coat=0.68, face=0.88, hand=0.62, head=0.55), lt * 0.36, 1.0)
-    R = Cv(HALF, H, 1, "L")
-    sky_ground(R, e); buildings(R, e, off=700); bus_stop(R, e, 236)
-    k = ease_io(lt / n)
-    dx, dy = shiver(lt, 2.0 * k)
-    A = person_front(R, 252 + dx, 1170 + dy, 0.78, th_pal(coat=lerp(0.6, 0.27, k), face=lerp(0.88, 0.8, k), hand=lerp(0.55, 0.33, k)),
-                     dict(hunch=k, arms="hug" if k > 0.35 else "hang", mouth="shiver" if k > 0.5 else "flat", blink=blink(lt, 55, 10)))
-    wisps(R, [(A["head"][0], A["top"] + 30, 30), (A["shoulders"][0][0] + 24, A["sy"], 22), (A["shoulders"][1][0] - 24, A["sy"], 22)],
-          lt, strength=0.6 + 0.6 * k)
-    return split(thermal_rgb(L.im), thermal_rgb(R.im))
+def s1_flat(lt):
+    cv, e = flat_bus_stop(520, lamp_x=70)
+    dx, dy = shiver(lt)
+    A = person_front(cv, 540 + dx, 1190 + dy, 0.95, HERO, dict(hunch=1.0, arms="hug", mouth="shiver", blink=blink(lt, 60, 20)))
+    base = cv.out().convert("RGBA"); cold_fx(base, A, 0.95, lt, 1.0, 0.7)
+    return base.convert("RGB")
 
-def split(left, right):
-    base = Image.new("RGB", (W, H), (10, 12, 22))
-    base.paste(left, (0, 0)); base.paste(right, (RX0, 0))
-    ImageDraw.Draw(base).rectangle((HALF + GAP // 2 - 1, 0, HALF + GAP // 2, H), fill=(120, 132, 168))
-    return base
+def s1_scene(lt, n):
+    th_im = s1_thermal(lt, n)
+    if lt < n - WIPE: return th_im
+    p = ease_io((lt - (n - WIPE) + 1) / WIPE)
+    return soft_wipe(th_im, s1_flat(lt), p)
 
-LAYER_COLS = LAYER_STACK
+# ------------------------------------------------------------------ shot 2: walking briskly, then stopping and freezing
+S2_WALK0 = SHOTS[1][1]; S2_DIST = 900.0
+def s2_cam(f):
+    u = clamp((f - S2_WALK0) / (S2_STOP - 2 - S2_WALK0))
+    V = S2_DIST / 0.9
+    return V * (u if u <= 0.8 else 0.8 + (u - 0.8) - (u - 0.8) ** 2 / 0.4)
+
+def s2_scene(lt, n, f):
+    cam = s2_cam(f)
+    cv = Cv(W, H, 2, "RGB"); e = env_pal(False)
+    sky_ground(cv, e, off=cam); buildings(cv, e, off=cam * 0.5)
+    for lx in (260, 1180): street_lamp(cv, e, lx - cam)
+    bus_stop(cv, e, 1500 - cam)
+    if f < S2_STOP - 2:
+        u = clamp((f - S2_WALK0) / (S2_STOP - 2 - S2_WALK0))
+        amp = 1.0 if u < 0.8 else lerp(1.0, 0.35, (u - 0.8) / 0.2)
+        A = person_side(cv, 420, 1190, 0.85, HERO, cam * 0.045, amp)
+        base = cv.out().convert("RGBA")
+    else:
+        k = ease_io((f - S2_STOP) / 30)
+        pose, (dx, dy) = cold_pose(k, lt)
+        A = person_front(cv, 420 + dx, 1190 + dy, 0.85, HERO, pose)
+        base = cv.out().convert("RGBA")
+        cold_fx(base, A, 0.85, lt, ease_io((f - S2_STOP - 6) / 12), ease_io((f - S2_STOP - 6) / 30))
+    return base.convert("RGB")
+
+# ------------------------------------------------------------------ shot 3: layers, then hands-in-pockets close-up
 def s3_layers_state(f):
     nl = 1 + sum(1 for ev in LAYER_EVENTS if f >= ev)
     g_t = [1.0, 1.14, 1.28, 1.42]; a_t = [0.10, 0.28, 0.44, 0.58]
@@ -97,47 +142,64 @@ def s3_layers_state(f):
         g = lerp(g_t[nl - 2], g_t[nl - 1], ease_out_back(t, 2.2)); a = lerp(a_t[nl - 2], a_t[nl - 1], ease_out_back(t, 2.2))
         pop = 1 - clamp((f - ev) / 9)
     if nl == 4:   # tries to lower the arms, they spring back up
-        tt = f - LAYER_EVENTS[2] - 14
-        if tt > 0: a -= 0.10 * math.sin(tt * 0.35) * math.exp(-tt * 0.04) * (1 if tt < 60 else 0)
+        tt = f - LAYER_EVENTS[2] - 7
+        if tt > 0: a -= 0.12 * math.sin(tt * 0.45) * math.exp(-tt * 0.05)
     return nl, g, a, pop
 
 def s3_scene(lt, n, f):
-    L = Cv(HALF, H, 2, "RGB"); e = env_pal(False)
-    sky_ground(L, e); buildings(L, e, off=300)
-    nl, g, a, pop = s3_layers_state(f)
-    pal = flat_pal("hero_coat")
-    A = person_front(L, 266, 1170, 0.72, pal, dict(layers=LAYER_COLS[:nl], girth=g, arms="stiff", arm_out=a, coat="layers",
-                                                  look=(0, -0.3) if nl == 4 else (0, 0), blink=blink(lt, 50, 5)))
-    left = L.out().convert("RGBA")
-    if pop > 0:   # little fabric "poof" clouds as a layer lands
-        lay = Image.new("RGBA", left.size, (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
-        for k in range(8):
-            ang = k / 8 * math.tau + 0.3
-            r = 150 + 90 * (1 - pop)
-            cx, cy = 266 + math.cos(ang) * r, A["core"][1] + math.sin(ang) * r * 1.2
-            rr = 16 + 14 * (1 - pop)
-            d.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=(255, 255, 255, int(200 * pop)))
-        left.alpha_composite(lay.filter(ImageFilter.GaussianBlur(2)))
-    R = Cv(HALF, H, 1, "L"); et = env_pal(True)
-    sky_ground(R, et); buildings(R, et, off=900)
-    dx, dy = shiver(lt, 1.6, 4)
-    B = person_front(R, 252 + dx, 1170 + dy, 0.72, th_pal(coat=0.29, face=0.84, hand=0.34), dict(arms="pockets", hunch=0.6, blink=blink(lt, 58, 30)))
-    hand_warmer_heat(R, B["pockets"])
-    return split(left.convert("RGB"), thermal_rgb(R.im))
+    if f < CUT_POCKETS:
+        cv, e = flat_bus_stop(560, build_off=300)
+        nl, g, a, pop = s3_layers_state(f)
+        A = person_front(cv, 540, 1190, 0.85, HERO, dict(layers=LAYER_STACK[:nl], girth=g, arms="stiff", arm_out=a, coat="layers",
+                                                        look=(0, -0.3) if nl == 4 else (0, 0), blink=blink(lt, 50, 5)))
+        base = cv.out().convert("RGBA")
+        if pop > 0:   # soft fabric "poof" clouds as a layer lands
+            lay = Image.new("RGBA", base.size, (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
+            for k in range(8):
+                ang = k / 8 * math.tau + 0.3
+                r = 200 + 110 * (1 - pop)
+                cx, cy = 540 + math.cos(ang) * r, A["core"][1] + math.sin(ang) * r * 1.15
+                rr = 20 + 16 * (1 - pop)
+                d.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=(255, 255, 255, int(200 * pop)))
+            base.alpha_composite(lay.filter(ImageFilter.GaussianBlur(2)))
+        return base.convert("RGB")
+    # medium close-up: background softly out of focus, hands in pockets, warm only at the hands, frosty shoulders
+    bg, e = flat_bus_stop(700, build_off=300)
+    base = bg.out().filter(ImageFilter.GaussianBlur(6)).convert("RGBA")
+    pc = Cv(W, H, 2, "RGBA", (0, 0, 0, 0))
+    dx, dy = shiver(lt, 2.4, 3)
+    A = person_front(pc, 540 + dx, CU_Y + dy, CU_S, HERO, dict(arms="pockets", hunch=0.8, mouth="shiver", blink=blink(lt, 58, 30)))
+    base.alpha_composite(pc.out())
+    hand_warmer_glow_flat(base, A["pockets"], lt, CU_S)
+    cold_fx(base, A, CU_S, lt, 1.0, 1.0, seed=8)
+    return base.convert("RGB")
+CU_S = 1.5; CU_Y = 300 + 925 * CU_S
 
+# ------------------------------------------------------------------ shot 4: the heated jacket warms up, frost melts
 S4_X, S4_Y, S4_S = 360, 1100, 0.92
-def s4_scene(lt, n):
-    cv = Cv(W, H, 1, "L"); e = env_pal(True)
-    sky_ground(cv, e); buildings(cv, e, off=200); bus_stop(cv, e, 700)
-    br = math.sin(lt * 0.12)
-    A = person_front(cv, S4_X, S4_Y, S4_S, hero_heated_th(), dict(coat="puffer", hood_down=True, shoulder_drop=1.0, breath=br,
-                                                                  mouth="smile", blink=blink(lt, 70, 25)))
-    HJ.zone_glow_thermal(cv, A, S4_S, lt)
-    return thermal_rgb(cv.im)
+def s4_state(f):
+    ramp = lambda f0, d=8: ease_io((f - f0) / d)
+    zones = dict(collar=ramp(S4_THIN), back=ramp(S4_THIN + 7), pockets=ramp(S4_THIN + 14), core=ramp(S4_CORE, 18))
+    warm = ramp(S4_CORE, 16)
+    return zones, warm
 
+def s4_scene(lt, n, f=None):
+    f = SHOTS[3][1] + lt if f is None else f
+    cv, e = flat_bus_stop(700, build_off=200)
+    zones, warm = s4_state(f)
+    k = 0.7 * (1 - warm)
+    pose, (dx, dy) = cold_pose(k, lt, 2)
+    pose.update(HJ.wear())
+    if warm > 0.5: pose.update(shoulder_drop=1.0, breath=math.sin(lt * 0.12), mouth="smile")
+    A = person_front(cv, S4_X + dx, S4_Y + dy, S4_S, HERO_JACKET, pose)
+    base = cv.out().convert("RGBA")
+    HJ.zone_glow_flat(base, A, lt, "high", scale=S4_S, zones=zones)
+    cold_fx(base, A, S4_S, lt, 1 - warm, 0.8 * (1 - warm), seed=6)
+    return base.convert("RGB")
+
+# ------------------------------------------------------------------ shot 5: the question
 def s5_scene(lt, n, f):
-    s4n, s4a, _ = SHOTS[3]
-    base = s4_scene(f - s4a, SHOTS[3][2] - s4a)
+    base = s4_scene(f - SHOTS[3][1], SHOTS[3][2] - SHOTS[3][1], f=SHOTS[3][2] - 1 + 0 * lt)
     k = ease_io(lt / 10)
     base = base.filter(ImageFilter.GaussianBlur(5 * k)) if k > 0.05 else base
     base = Image.blend(base, Image.new("RGB", (W, H), (8, 10, 20)), 0.66 * k)
@@ -149,82 +211,51 @@ def s5_scene(lt, n, f):
     b.alpha_composite(ic, (540 - ic.width // 2, 720 - ic.height // 2))
     return b.convert("RGB")
 
+# ------------------------------------------------------------------ shot 6: walking the dog, a good coat is enough
+from assets_2d.props.dog import DOG_FLAT
 def s6_scene(lt, n):
-    cv = Cv(W, H, 1, "L"); e = env_pal(True)
-    sky_ground(cv, e, off=lt * 10); buildings(cv, e, off=lt * 4 + 400); park(cv, e, off=lt * 10, thermal=True)
-    ph = lt * 0.34
-    D = dog_side(cv, 735, 1160, 0.9, DOG_TH, lt * 0.5)
-    P = person_side(cv, 400, 1160, 0.82, th_pal(coat=0.66, face=0.88, hand=0.6, head=0.52), ph, 0.85, dict(leash_hand=True))
-    lead(cv, P["hand"], D["collar"], lt, th(0.3), 5, 40)
-    return thermal_rgb(cv.im)
+    cv = Cv(W, H, 2, "RGB"); e = env_pal(False)
+    sky_ground(cv, e, off=lt * 10); buildings(cv, e, off=lt * 4 + 400); park(cv, e, off=lt * 10)
+    D = dog_side(cv, 735, 1160, 0.9, DOG_FLAT, lt * 0.5)
+    P_ = person_side(cv, 400, 1160, 0.82, HERO, lt * 0.34, 0.85, dict(leash_hand=True))
+    lead(cv, P_["hand"], D["collar"], lt, hexc("2d3142"), 5, 40)
+    return cv.out()
 
-# --- shot 7 vignettes
+# ------------------------------------------------------------------ shot 7: full-frame vignettes in sequence
+from assets_2d.props.shovel import SHOVEL_FLAT
 def vignette(kind, lt, f):
-    cv = Cv(W, H, 1, "L"); e = env_pal(True)
+    cv = Cv(W, H, 2, "RGB"); e = env_pal(False)
     sky_ground(cv, e)
     if kind == "games": bleachers(cv, e, t=lt)
     elif kind == "commute": buildings(cv, e, off=1300); bus_stop(cv, e, 540)
-    elif kind == "work":
-        buildings(cv, e, off=500)
-        snow_pile(cv, e, 130, 1150)
-    else: park(cv, e, off=200, thermal=True)
+    elif kind == "work": buildings(cv, e, off=500); snow_pile(cv, e, 130, 1150)
+    else: park(cv, e, off=200)
     hx, bx, yy, s = 360, 735, 1170, 0.82
-    # bystander (ordinary coat, cold, shivering)
     dx, dy = shiver(lt, 2.0, 7)
-    if kind == "work":
-        stuck_shovel(cv, bx + 150, 1170, e)
-    Bp = person_front(cv, bx + dx, yy + dy, s, bystander_th(), dict(BYSTANDER_POSE, blink=blink(lt, 45, 9)))
-    wisps(cv, [(Bp["head"][0], Bp["top"] + 30, 28), (Bp["shoulders"][0][0] + 20, Bp["sy"], 20), (Bp["shoulders"][1][0] - 20, Bp["sy"], 20)], lt + 11, 0.9, seed=3)
-    # hero in the heated jacket (warm)
-    pose = dict(coat="puffer", hood_down=True, shoulder_drop=1.0, mouth="smile", breath=math.sin(lt * 0.12), blink=blink(lt, 64, 33))
+    if kind == "work": stuck_shovel(cv, bx + 150, 1170, e)
+    B = person_front(cv, bx + dx, yy + dy, s, BYSTANDER, dict(BYSTANDER_POSE, blink=blink(lt, 45, 9)))
+    pose = dict(HJ.wear(), shoulder_drop=1.0, mouth="smile", breath=math.sin(lt * 0.12), blink=blink(lt, 64, 33))
     if kind == "work":
         G, Bl, lo, p = shovel_geo(hx, yy, s, lt / 26)
-        shovel = lambda c: draw_shovel(c, G, Bl, p, e)
-        pose.update(hands=(G, lo), bend=1, prop=shovel)
-    A = person_front(cv, hx, yy, s, hero_heated_th(), pose)
-    HJ.zone_glow_thermal(cv, A, s, lt, rings=False)
-    return thermal_rgb(cv.im)
-
-TILE_W, TILE_H = 244, 288
-TILE_SRC = (140, 236, 940, 1180)
-def tile_rects():
-    x0 = 540 - (3 * TILE_W + 64) / 2; y0 = 600
-    return [(x0 + i * (TILE_W + 32), y0, x0 + i * (TILE_W + 32) + TILE_W, y0 + TILE_H) for i in range(3)]
+        pose.update(hands=(G, lo), bend=1, prop=lambda c: draw_shovel(c, G, Bl, p, e))
+    A = person_front(cv, hx, yy, s, HERO_JACKET, pose)
+    base = cv.out().convert("RGBA")
+    HJ.zone_glow_flat(base, A, lt, "low", scale=s)
+    cold_fx(base, B, s, lt + 9, 1.0, 1.0, seed=11)
+    return base.convert("RGB")
 
 def s7_scene(lt, n, f):
     if f < CUT_GAMES: return vignette("intro", lt, f)
     if f < CUT_COMMUTE: return vignette("games", lt, f)
     if f < CUT_WORK: return vignette("commute", lt, f)
-    if f < CUT_TILES: return vignette("work", lt, f)
-    base = vgrad(W, H, hexc("1b2a4a"), hexc("2c3d63"), "RGB").copy().convert("RGBA")
-    rects = tile_rects()
-    for i, kind in enumerate(("games", "commute", "work")):
-        st = CUT_TILES + (2 - i) * 2
-        p = ease_io((f - st) / 12)
-        src = tuple(lerp(a, b, p) for a, b in zip((0, 0, W, H), TILE_SRC))
-        dst = tuple(lerp(a, b, p) for a, b in zip((0, 0, W, H), rects[i]))
-        im = vignette(kind, lt, f).crop(tuple(int(v) for v in src))
-        dw, dh = int(dst[2] - dst[0]), int(dst[3] - dst[1])
-        im = im.resize((dw, dh), Image.LANCZOS).convert("RGBA")
-        rad = int(lerp(0, 24, p)); bd = int(lerp(0, 6, p))
-        if rad:
-            m = Image.new("L", (dw * 2, dh * 2), 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, dw * 2 - 1, dh * 2 - 1), radius=rad * 2, fill=255)
-            m = m.resize((dw, dh), Image.LANCZOS)
-            fr_ = Image.new("RGBA", (dw + 2 * bd, dh + 2 * bd), (0, 0, 0, 0))
-            ImageDraw.Draw(fr_).rounded_rectangle((0, 0, dw + 2 * bd - 1, dh + 2 * bd - 1), radius=rad + bd, fill=(255, 255, 255, 255))
-            fr_.paste(im, (bd, bd), m)
-            shadowed(base, fr_, (dst[0] - bd, dst[1] - bd), blur=14, off=(0, 10), alpha=int(110 * p))
-        else:
-            base.alpha_composite(im, (int(dst[0]), int(dst[1])))
-    return base.convert("RGB")
+    return vignette("work", lt, f)
 
+# ------------------------------------------------------------------ shot 8: soft close (dusk, normal colours)
 S8_X, S8_Y, S8_S = 190, 1180, 0.72
 def s8_scene(lt, n):
-    cv = Cv(W, H, 2, "RGB"); e = env_pal(False, dusk=True)
-    sky_ground(cv, e); buildings(cv, e, off=1700); bus_stop(cv, e, 820)
-    pal = flat_pal("hero_heated")
-    A = person_front(cv, S8_X, S8_Y, S8_S, pal, dict(coat="puffer", hood_down=True, shoulder_drop=1.0, mouth="smile",
-                                                    breath=math.sin(lt * 0.12), blink=blink(lt, 52, 30)))
+    cv, e = flat_bus_stop(820, build_off=1700, dusk=True)
+    A = person_front(cv, S8_X, S8_Y, S8_S, HERO_JACKET, dict(HJ.wear(), shoulder_drop=1.0, mouth="smile",
+                                                            breath=math.sin(lt * 0.12), blink=blink(lt, 52, 30)))
     base = cv.out().convert("RGBA")
     HJ.zone_glow_flat(base, A, lt, "high", scale=S8_S)
     breath_puffs(base, A["mouth"], lt)
@@ -250,11 +281,16 @@ def zoom_of(f):
     n, a, b = shot_of(f); lt = f - a
     if n == 1: return 1.08 - 0.08 * ease_out(lt / 8), (540, 760)
     if n in (4, 6): return 1.0 + 0.025 * ease_io(lt / (b - a)), (540, 760)
+    if n == 7 and f >= HOLD: return 1.0 + 0.22 * ease_io((f - HOLD) / (b - HOLD)), (360, 960)
     return 1.0, (540, 760)
 
 def zoom_box(bx, z, c):
     if z == 1.0: return bx
     return (c[0] + (bx[0] - c[0]) * z, c[1] + (bx[1] - c[1]) * z, c[0] + (bx[2] - c[0]) * z, c[1] + (bx[3] - c[1]) * z)
+
+def fade_window(f, f0, f1, d=6):
+    """alpha for an element shown from f0 to f1 (fade in and out over d frames)"""
+    return min(ease_out((f - f0) / d), ease_out((f1 - f) / d))
 
 def layout(f):
     n, a, b = shot_of(f); lt = f - a
@@ -265,45 +301,37 @@ def layout(f):
         O.append(temp_chip(f, 92, 71, a, b - 6))
         SUB.append(person_bbox(540, 1190, 0.95))
     elif n == 2:
-        mw = max(pill_size(**label_kw("WALKING"))[0], pill_size(**label_kw("STANDING STILL"))[0])
-        s_ = pop((lt - 2) / 7)
-        O.append(P("label", label_kw("WALKING", mw), 54, 230, s_))
-        O.append(P("label", label_kw("STANDING STILL", mw), RX0 + 54, 230, s_))
-        SUB += [(140, 1170 - 900 * 0.78, 400, 1170), person_bbox(RX0 + 252, 1170, 0.78)]
+        if f >= S2_LABEL:
+            O.append(P("label", label_kw("STANDING STILL"), 600, 470, pop((f - S2_LABEL) / 7)))
+        SUB.append(person_bbox(420, 1190, 0.85))
     elif n == 3:
-        mw = max(pill_size(**label_kw("LAYERS"))[0], pill_size(**label_kw("HAND WARMERS"))[0])
-        s_ = pop((lt - 2) / 7)
-        O.append(P("label", label_kw("LAYERS", mw), 54, 230, s_))
-        O.append(P("label", label_kw("HAND WARMERS", mw), RX0 + 54, 230, s_))
-        sw = max(pill_size(**small_kw("BULKY"))[0], pill_size(**small_kw("ONE SPOT"))[0])
-        hand_f = word_frame("hand")
-        if f >= LAYER_EVENTS[2] + 4: O.append(P("small", small_kw("BULKY", sw), 54, 310, pop((f - LAYER_EVENTS[2] - 4) / 7)))
-        if f >= hand_f: O.append(P("small", small_kw("ONE SPOT", sw), RX0 + 54, 310, pop((f - hand_f) / 7)))
-        _, g, ao, _ = s3_layers_state(f)
-        SUB += [person_bbox(266, 1170, 0.72, g, ao), person_bbox(RX0 + 252, 1170, 0.72)]
+        if f < CUT_POCKETS:
+            _, g, ao, _ = s3_layers_state(f)
+            SUB.append(person_bbox(540, 1190, 0.85, g, ao))
+        else:
+            if f >= ONE_SPOT:
+                O.append(P("small", small_kw("ONE SPOT"), 540, 1176, pop((f - ONE_SPOT) / 7), anchor="c"))
+            SUB.append((540 - 300, 280, 540 + 300, 1120))          # head to the hands in the pockets
     elif n == 4:
-        w1 = pill_size(**chip_kw("3 HEAT LEVELS"))[0]; w2 = pill_size(**chip_kw("UP TO 4 HRS"))[0]
-        x0 = 540 - (w1 + w2 + 16) / 2; y = 1146
-        t1 = word_frame("thin") - a; t2 = t1 + 10
-        if lt >= t1: O.append(P("chip", chip_kw("3 HEAT LEVELS"), x0, y + 12 * (1 - ease_out((lt - t1) / 8)), alpha=ease_out((lt - t1) / 8)))
-        if lt >= t2: O.append(P("chip", chip_kw("UP TO 4 HRS"), x0 + w1 + 16, y + 12 * (1 - ease_out((lt - t2) / 8)), alpha=ease_out((lt - t2) / 8)))
-        cs = 14
-        if lt >= cs:
-            cw = 268; card = card_img("back_view.png", cw)
-            p = ease_out((lt - cs) / 8); x = lerp(W + 20, 640, p)
+        cw = 268; card = card_img("back_view.png", cw)
+        if S4_CARD_IN <= f < S4_CARD_OUT + 8:
+            p = ease_out((f - S4_CARD_IN) / 8) if f < S4_CARD_OUT else 1 - ease_in((f - S4_CARD_OUT) / 8)
+            x = lerp(W + 20, 640, p)
             O.append(dict(kind="card", name="back_view.png", cw=cw, box=(x, 300, x + card.width, 300 + card.height), sliding=p < 1, alpha=1, scale=1, group=None))
+        for txt, f0, f1 in (("3 HEAT LEVELS", S4_CHIP1, S4_CHIP2 - 2), ("UP TO 4 HRS", S4_CHIP2, b)):
+            if f0 <= f < f1:
+                al = fade_window(f, f0, f1) if f1 != b else ease_out((f - f0) / 6)
+                O.append(P("chip", chip_kw(txt), 540, 1172 + 10 * (1 - ease_out((f - f0) / 8)), alpha=al, anchor="c"))
         SUB.append(zoom_box(person_bbox(S4_X, S4_Y, S4_S), z, zc))
     elif n == 5:
         SUB.append((310, 490, 770, 950))
     elif n == 6:
         t = word_frame("good") - a
         if lt >= t:
-            O.append(P("check", check_kw("GOOD COAT = ENOUGH"),
-                       540, 230 + 28, pop((lt - t) / 7), anchor="c"))
+            O.append(P("check", check_kw("GOOD COAT = ENOUGH"), 540, 230 + 28, pop((lt - t) / 7), anchor="c"))
         SUB += [zoom_box((290, 1160 - 905 * 0.82, 540, 1160), z, zc), zoom_box((600, 900, 880, 1160), z, zc)]
     elif n == 7:
-        if f < CUT_TILES: SUB += [person_bbox(360, 1170, 0.82), person_bbox(735, 1170, 0.82)]
-        else: SUB += [tuple(r) for r in tile_rects()]
+        SUB += [zoom_box(person_bbox(360, 1170, 0.82), z, zc)]
     elif n == 8:
         cs = 6
         if lt >= cs:
@@ -311,9 +339,7 @@ def layout(f):
             p = ease_out((lt - cs) / 8); x = lerp(W + 20, 540 - card.width / 2, p)
             O.append(dict(kind="card", name="man_front.png", cw=cw, box=(x, 560, x + card.width, 560 + card.height), sliding=p < 1, alpha=1, scale=1, group=None))
         if lt >= 14:
-            cap = caption_layout(T, f)["box"]
-            O.append(P("link", link_kw("LINKED ON THIS VIDEO"), 540, CAP_Y + 64 + 32 + 26,
-                       pop((lt - 14) / 7), anchor="c", group="link"))
+            O.append(P("link", link_kw("LINKED ON THIS VIDEO"), 540, CAP_Y + 64 + 32 + 26, pop((lt - 14) / 7), anchor="c", group="link"))
             pb = O[-1]["box"]
             if lt >= 18:
                 bob = 6 * math.sin((lt - 18) * 0.25)
@@ -327,13 +353,12 @@ def layout(f):
 
 
 # ------------------------------------------------------------------ rendering
-OUTDOOR_THERMAL = {1, 2, 4, 6, 7}
 def scene(f):
     n, a, b = shot_of(f); lt = f - a; dur = b - a
     if n == 1: return s1_scene(lt, dur)
-    if n == 2: return s2_scene(lt, dur)
+    if n == 2: return s2_scene(lt, dur, f)
     if n == 3: return s3_scene(lt, dur, f)
-    if n == 4: return s4_scene(lt, dur)
+    if n == 4: return s4_scene(lt, dur, f)
     if n == 5: return s5_scene(lt, dur, f)
     if n == 6: return s6_scene(lt, dur)
     if n == 7: return s7_scene(lt, dur, f)
@@ -353,14 +378,17 @@ def render(f):
     base = im.convert("RGBA")
     capbox = L["overlays"][-1]["box"]
     n = L["shot"]
-    if n in OUTDOOR_THERMAL and not (n == 7 and f >= CUT_TILES): snow(base, f, avoid=capbox, color=THERMAL_SNOW, alpha=0.8)
-    elif n in (3, 8) or (n == 7 and f >= CUT_TILES): snow(base, f, avoid=capbox)
+    if n == 1:
+        a, b = SHOTS[0][1], SHOTS[0][2]
+        snow(base, f, avoid=capbox, color=THERMAL_SNOW if f < b - WIPE else (255, 255, 255), alpha=0.8)
+    elif n != 5:
+        snow(base, f, avoid=capbox)
     for o in L["overlays"]:
         k = o["kind"]
         if k in ("tag", "label", "small", "chip", "check", "link"):
-            im_ = with_alpha(scaled(pill_img(**o["kw"]), o["scale"]), o["alpha"])
             if o["scale"] <= 0.02 or o["alpha"] <= 0.01: continue
-            shadowed(base, im_, (o["box"][0], o["box"][1]), blur=8, off=(0, 4), alpha=70 if k != "chip" else 40)
+            im_ = with_alpha(scaled(pill_img(**o["kw"]), o["scale"]), o["alpha"])
+            shadowed(base, im_, (o["box"][0], o["box"][1]), blur=8, off=(0, 4), alpha=int((70 if k != "chip" else 40) * o["alpha"]))
         elif k == "card":
             shadowed(base, card_img(o["name"], o["cw"]), (o["box"][0], o["box"][1]), blur=18, off=(0, 10), alpha=85)
         elif k == "arrow":

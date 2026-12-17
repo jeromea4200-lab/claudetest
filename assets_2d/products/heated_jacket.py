@@ -46,16 +46,28 @@ def zone_glow_thermal(cv, A, s, t, level="high", rings=True):
                 c.arc(cx, cy, r, r * 1.45, 0, 360, th((0.42 - d) * (1 - fr_) ** 1.5), 22 * u)
         add_heat(cv, rg, 12)
 
-def zone_glow_flat(base, A, t, level="high", scale=1.0, button_light=False, chest=None):
-    """flat colour: faint pulsing orange glow at the pocket and collar pads (base = RGBA frame).
+def zone_glow_flat(base, A, t, level="high", scale=1.0, button_light=False, chest=None, zones=None):
+    """flat colour: soft pulsing orange glow at the pads, seen through the jacket (base = RGBA frame).
+    zones: dict of 0..1 strengths for "collar", "back" (rim glow around the torso), "pockets", "core" (warm glow
+    spreading over the torso); default = collar + pockets at full strength.
     button_light draws the level LED on the chest button (chest = button centre)."""
+    z = dict(collar=1.0, back=0.0, pockets=1.0, core=0.0)
+    if zones: z.update(zones)
     k = LEVELS[level]["k"]; u = scale / 0.72
-    gl = Image.new("RGBA", base.size, (0, 0, 0, 0)); d = ImageDraw.Draw(gl)
     pulse = 0.8 + 0.2 * math.sin(t * 0.15)
+    if z["back"] > 0.01 or z["core"] > 0.01:
+        gb = Image.new("RGBA", base.size, (0, 0, 0, 0)); db = ImageDraw.Draw(gb)
+        cx, cy = A["core"]
+        if z["back"] > 0.01:
+            db.ellipse((cx - 150 * u, cy - 210 * u, cx + 150 * u, cy + 190 * u), fill=GLOW + (int(70 * z["back"] * pulse * k),))
+        if z["core"] > 0.01:
+            db.ellipse((cx - 95 * u, cy - 150 * u, cx + 95 * u, cy + 150 * u), fill=GLOW2 + (int(95 * z["core"] * pulse * k),))
+        base.alpha_composite(gb.filter(ImageFilter.GaussianBlur(34 * u)))
+    gl = Image.new("RGBA", base.size, (0, 0, 0, 0)); d = ImageDraw.Draw(gl)
     for px, py in A["pockets"]:
-        d.rounded_rectangle((px - 22 * u, py - 46 * u, px + 22 * u, py + 24 * u), radius=10 * u, fill=GLOW + (int(150 * pulse * k),))
+        d.rounded_rectangle((px - 22 * u, py - 46 * u, px + 22 * u, py + 24 * u), radius=10 * u, fill=GLOW + (int(150 * pulse * k * z["pockets"]),))
     d.rounded_rectangle((A["neck"][0] - 28 * u, A["neck"][1] - 6 * u, A["neck"][0] + 28 * u, A["neck"][1] + 6 * u), radius=5 * u,
-                        fill=GLOW2 + (int(120 * pulse * k),))
+                        fill=GLOW2 + (int(120 * pulse * k * z["collar"]),))
     base.alpha_composite(gl.filter(ImageFilter.GaussianBlur(10 * u)))
     if button_light and chest:
         c = LEVELS[level]["light"]; r = 5 * u
