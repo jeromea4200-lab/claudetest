@@ -36,11 +36,19 @@ Rules here come from real problems in `windshield_ad/` (see `VIDEO_FIXES_CHECKLI
 - Build in this order: script → voice → timing JSON → layout constants → one test frame per shot (half size,
   viewed as a contact sheet) → full render → encode → QA. Re-render only shots that change.
 
+## Reusable drawing library (mandatory)
+- **Every drawing is saved for reuse** in `assets_2d/` (rules in `assets_2d/README.md`). Start by reading
+  `assets_2d/CATALOG.md` and `catalog.png`, reuse what exists, and write anything new (characters, poses,
+  clothing, products, props, scenes, effects, UI pieces) as a parameterised asset there before using it in
+  the video. Before delivery, update `CATALOG.md`, regenerate `catalog.png`, and commit and push.
+- We draw our own house character (no outside character packs). It is the simple flat geometric figure
+  first made for the heated jacket video: a round head with a beanie and scarf, a rounded body, and fixed-length
+  two-segment limbs.
+
 ## Characters and showing the product
-- **Character base: Humaaans** (CC0, humaaans.com, by Pablo Stanley): flat people built from separate parts
-  (head/hair, top, bottoms, arms, legs, shoes) that can be swapped, rotated and repositioned. Keep one
-  recurring character per video. Add simple eyes with pupils and a small mouth so reactions read. Previews:
-  `character_packs_recommended.png`. unDraw is only for background scenes; it can't wear or hold products.
+- **Character base: our own house character** from `assets_2d/characters/`, built from separate parts so
+  clothing and products can be swapped on and props held. Keep one recurring character per video, with eyes
+  with pupils and a small mouth so reactions read.
 - **Wearing the product** (jackets, hats, shoes, bags, glasses): replace that clothing part with the product
   **redrawn in the same flat style** from the listing photos, matching the silhouette, colour and the 2–3 details
   people recognise (e.g. quilting, hood, zip, logo button). Never paste a photo onto a drawn body.
