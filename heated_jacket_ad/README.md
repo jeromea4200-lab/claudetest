@@ -38,6 +38,9 @@ python scripts/audio_mix.py                                          # music + s
 scripts/assemble.sh <frames_dir>                                     # loudnorm (2-pass) + encode
 python scripts/contact_sheet.py <frames_dir> contact_sheet.png 0,35,...
 ```
-Code: `scripts/gfx.py` (reusable 2D helpers: supersampled canvas, thermal colour map, whole-body characters with
-fixed-length 2-bone IK limbs, scenery, snow, pills/cards/captions) and `scripts/shots.py` (this video's shots;
-`layout(f)` returns overlay and subject boxes without drawing, which `check_layout.py` tests).
+Code: every drawing (house character, clothing, the heated jacket, props, scenes, thermal look, wisps, snow,
+breath, pills, cards, captions, arrow) lives in the shared library `../assets_2d/` (see `CATALOG.md`).
+`scripts/shots.py` only composes this video's shots from it; `layout(f)` returns overlay and subject boxes without
+drawing, which `check_layout.py` tests. After the move to `assets_2d`, re-rendered frames from every shot matched the
+original render pixel for pixel. The one deliberate change: the balance-scale icon (shot 5) got wider canvas
+padding so its tilted pans are no longer clipped.

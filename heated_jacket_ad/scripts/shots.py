@@ -1,8 +1,33 @@
 # Shot logic for the heated-jacket explainer (brief v2): scenes, overlay layout data and frame compositing.
 # layout(f) returns overlay boxes + subject boxes without drawing, so check_layout.py can test every frame fast.
-import json, math
+import json, math, os, sys
 from PIL import Image, ImageDraw, ImageFilter
-from gfx import *
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))          # heated_jacket_ad/
+sys.path.insert(0, os.path.dirname(ROOT))                                     # repo root, for the assets_2d library
+from assets_2d.core import *
+from assets_2d.effects.thermal import th, thermal_rgb, add_heat
+from assets_2d.effects.wisps import wisps
+from assets_2d.effects.snow import snow, THERMAL_SNOW
+from assets_2d.effects.breath import breath_puffs
+from assets_2d.characters.house import person_front, person_side, person_bbox, flat_pal, th_pal
+from assets_2d.characters.poses import blink, shiver_offset as shiver
+from assets_2d.clothing.coats import LAYER_STACK
+from assets_2d.products import heated_jacket as HJ
+from assets_2d.props.dog import dog_side, lead, DOG_TH
+from assets_2d.props.shovel import shovel_geo, draw_shovel, stuck_shovel
+from assets_2d.props.hand_warmers import hand_warmer_heat
+from assets_2d.props.scale_icon import scale_icon
+from assets_2d.props.bus_shelter import bus_shelter as bus_stop, street_lamp
+from assets_2d.scenes.street import env_pal, sky_ground, buildings
+from assets_2d.scenes.park import park
+from assets_2d.scenes.bleachers import bleachers
+from assets_2d.scenes.snowy_yard import snow_pile
+from assets_2d.ui.pills import pill_img, pill_size, tag_kw, label_kw, small_kw, chip_kw, check_kw, link_kw, temp_chip_kw
+from assets_2d.ui.cards import card_img as _card_img
+from assets_2d.ui.captions import caption_layout, draw_caption, CAP_Y
+from assets_2d.ui.arrow import draw_arrow as _draw_arrow
+LST = f"{ROOT}/assets/listing"
+def card_img(name, cw): return _card_img(f"{LST}/{name}", cw)
 
 T = json.load(open(f"{ROOT}/audio/timing.json"))
 NFR = int(math.ceil(T["duration"] * FPS))
@@ -24,36 +49,11 @@ CUT_TILES = word_frame("real") - 3                # starts on "a real difference
 LAYER_EVENTS = [word_frame("pile"), word_frame("pile") + 12, word_frame("pile") + 24]   # 3 puffs on "pile on layers"
 HALF = 532; GAP = 16; RX0 = HALF + GAP
 
-THERMAL_SNOW = (176, 222, 255)
 
 # ------------------------------------------------------------------ palettes in thermal
-def hero_heated_th(): return th_pal(coat=0.70, face=0.88, hand=0.60, legs=0.36, head=0.48, scarf=0.62)
+def hero_heated_th(): return HJ.thermal_palette("high")
 def bystander_th(k=1.0): return th_pal(coat=lerp(0.36, 0.27, k), face=lerp(0.74, 0.62, k), hand=lerp(0.40, 0.31, k), head=0.3)
-DOG_TH = dict(dog=th(0.74), dog2=th(0.66), dognose=th(0.5), collar=th(0.3))
 BYSTANDER_POSE = dict(beanie=False, scarf=False, hood_up=True, arms="hug", hunch=1.0, mouth="shiver")
-
-def shiver(lt, amp=2.0, seed=0): return (amp * noise1(lt, seed), amp * 0.5 * noise1(lt, seed + 9))
-def blink(lt, period=67, off=0): return (lt + off) % period in (0, 1, 2)
-
-def heated_glow(cv, A, s, lt, rings=True):
-    u = s
-    def dr(c):
-        cx, cy = A["core"]
-        c.ell(cx, cy, 104 * u, 170 * u, th(0.80))
-    add_heat(cv, dr, 26)
-    def pads(c):
-        for px, py in A["pockets"]:
-            c.rect(px - 30 * u, py - 64 * u, px + 30 * u, py + 34 * u, th(0.95), r=10 * u)
-        c.rect(A["neck"][0] - 40 * u, A["neck"][1] - 8 * u, A["neck"][0] + 40 * u, A["neck"][1] + 8 * u, th(0.9), r=6 * u)
-    add_heat(cv, pads, 5)
-    if rings:
-        def rg(c):
-            cx, cy = A["core"]
-            for k in range(3):
-                fr_ = ((lt * 3.2 + k * 70) % 210) / 210
-                r = 150 * u + 230 * u * fr_
-                c.arc(cx, cy, r, r * 1.45, 0, 360, th(0.42 * (1 - fr_) ** 1.5), 22 * u)
-        add_heat(cv, rg, 12)
 
 # ------------------------------------------------------------------ shot scenes (return RGB 1080x1920)
 def s1_scene(lt, n):
@@ -87,7 +87,7 @@ def split(left, right):
     ImageDraw.Draw(base).rectangle((HALF + GAP // 2 - 1, 0, HALF + GAP // 2, H), fill=(120, 132, 168))
     return base
 
-LAYER_COLS = [hexc("4caf7a"), hexc("8a63c9"), hexc("f08a3c"), hexc("3d6f8f")]
+LAYER_COLS = LAYER_STACK
 def s3_layers_state(f):
     nl = 1 + sum(1 for ev in LAYER_EVENTS if f >= ev)
     g_t = [1.0, 1.14, 1.28, 1.42]; a_t = [0.10, 0.28, 0.44, 0.58]
@@ -122,11 +122,7 @@ def s3_scene(lt, n, f):
     sky_ground(R, et); buildings(R, et, off=900)
     dx, dy = shiver(lt, 1.6, 4)
     B = person_front(R, 252 + dx, 1170 + dy, 0.72, th_pal(coat=0.29, face=0.84, hand=0.34), dict(arms="pockets", hunch=0.6, blink=blink(lt, 58, 30)))
-    def dots(c):
-        for px, py in B["pockets"]: c.ell(px, py + 6, 24, 24, th(0.98))
-    def halo(c):
-        for px, py in B["pockets"]: c.ell(px, py + 6, 44, 44, th(0.62))
-    add_heat(R, halo, 10); add_heat(R, dots, 3)
+    hand_warmer_heat(R, B["pockets"])
     return split(left.convert("RGB"), thermal_rgb(R.im))
 
 S4_X, S4_Y, S4_S = 360, 1100, 0.92
@@ -136,24 +132,8 @@ def s4_scene(lt, n):
     br = math.sin(lt * 0.12)
     A = person_front(cv, S4_X, S4_Y, S4_S, hero_heated_th(), dict(coat="puffer", hood_down=True, shoulder_drop=1.0, breath=br,
                                                                   mouth="smile", blink=blink(lt, 70, 25)))
-    heated_glow(cv, A, S4_S, lt)
+    HJ.zone_glow_thermal(cv, A, S4_S, lt)
     return thermal_rgb(cv.im)
-
-def scale_icon(a, alpha):
-    S = 2; sz = 460
-    im = Image.new("RGBA", (sz * S, sz * S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    c = (255, 246, 228, 255); cx = sz / 2 * S
-    d.polygon([(cx - 80 * S, 420 * S), (cx + 80 * S, 420 * S), (cx + 50 * S, 392 * S), (cx - 50 * S, 392 * S)], fill=c)
-    d.rectangle((cx - 9 * S, 120 * S, cx + 9 * S, 396 * S), fill=c)
-    py = 120 * S; L_ = 180 * S
-    ends = [(cx + sd * L_ * math.cos(a), py + sd * L_ * math.sin(a)) for sd in (-1, 1)]
-    d.line(ends, fill=c, width=14 * S); d.ellipse((cx - 18 * S, py - 18 * S, cx + 18 * S, py + 18 * S), fill=c)
-    for ex, ey in ends:
-        pan_y = ey + 150 * S
-        d.line([(ex, ey), (ex - 62 * S, pan_y)], fill=c, width=4 * S); d.line([(ex, ey), (ex + 62 * S, pan_y)], fill=c, width=4 * S)
-        d.chord((ex - 76 * S, pan_y - 40 * S, ex + 76 * S, pan_y + 40 * S), 0, 180, fill=c)
-    im = im.resize((sz, sz), Image.LANCZOS)
-    return with_alpha(im, alpha)
 
 def s5_scene(lt, n, f):
     s4n, s4a, _ = SHOTS[3]
@@ -175,19 +155,10 @@ def s6_scene(lt, n):
     ph = lt * 0.34
     D = dog_side(cv, 735, 1160, 0.9, DOG_TH, lt * 0.5)
     P = person_side(cv, 400, 1160, 0.82, th_pal(coat=0.66, face=0.88, hand=0.6, head=0.52), ph, 0.85, dict(leash_hand=True))
-    h, c = P["hand"], D["collar"]
-    mid = ((h[0] + c[0]) / 2, max(h[1], c[1]) + 40 + 10 * math.sin(lt * 0.3))
-    cv.line([h, mid, c], th(0.3), 5)
+    lead(cv, P["hand"], D["collar"], lt, th(0.3), 5, 40)
     return thermal_rgb(cv.im)
 
 # --- shot 7 vignettes
-def shovel_geo(x, y, s, t):
-    p = 0.5 - 0.5 * math.cos(t * math.tau)          # 0 = scoop, 1 = toss
-    G = (x + lerp(18, -22, p) * s, y - lerp(500, 610, p) * s)
-    B = (x + lerp(200, 150, p) * s, y - lerp(70, 400, p) * s)
-    lo = (lerp(G[0], B[0], 0.3), lerp(G[1], B[1], 0.3))
-    return G, B, lo, p
-
 def vignette(kind, lt, f):
     cv = Cv(W, H, 1, "L"); e = env_pal(True)
     sky_ground(cv, e)
@@ -195,31 +166,23 @@ def vignette(kind, lt, f):
     elif kind == "commute": buildings(cv, e, off=1300); bus_stop(cv, e, 540)
     elif kind == "work":
         buildings(cv, e, off=500)
-        cv.ell(130, 1150, 150, 70, e["pile"]); cv.ell(150, 1110, 90, 50, e["pile"])
+        snow_pile(cv, e, 130, 1150)
     else: park(cv, e, off=200, thermal=True)
     hx, bx, yy, s = 360, 735, 1170, 0.82
     # bystander (ordinary coat, cold, shivering)
     dx, dy = shiver(lt, 2.0, 7)
     if kind == "work":
-        cv.line([(bx + 150, 1180), (bx + 150, 700)], e["shovel"], 12); cv.poly([(bx + 120, 1180), (bx + 180, 1180), (bx + 176, 1110), (bx + 124, 1110)], e["blade"])
+        stuck_shovel(cv, bx + 150, 1170, e)
     Bp = person_front(cv, bx + dx, yy + dy, s, bystander_th(), dict(BYSTANDER_POSE, blink=blink(lt, 45, 9)))
     wisps(cv, [(Bp["head"][0], Bp["top"] + 30, 28), (Bp["shoulders"][0][0] + 20, Bp["sy"], 20), (Bp["shoulders"][1][0] - 20, Bp["sy"], 20)], lt + 11, 0.9, seed=3)
     # hero in the heated jacket (warm)
     pose = dict(coat="puffer", hood_down=True, shoulder_drop=1.0, mouth="smile", breath=math.sin(lt * 0.12), blink=blink(lt, 64, 33))
     if kind == "work":
         G, Bl, lo, p = shovel_geo(hx, yy, s, lt / 26)
-        def shovel(c):
-            c.line([G, Bl], e["shovel"], 11)
-            ang = math.atan2(Bl[1] - G[1], Bl[0] - G[0]); nx, ny = -math.sin(ang), math.cos(ang)
-            c.poly([(Bl[0] + nx * 40, Bl[1] + ny * 40), (Bl[0] - nx * 40, Bl[1] - ny * 40),
-                    (Bl[0] - nx * 34 + math.cos(ang) * 60, Bl[1] - ny * 34 + math.sin(ang) * 60),
-                    (Bl[0] + nx * 34 + math.cos(ang) * 60, Bl[1] + ny * 34 + math.sin(ang) * 60)], e["blade"])
-            if p > 0.6:   # snow tossed off the blade
-                for k in range(5):
-                    c.ell(Bl[0] + 20 + k * 22 * p, Bl[1] - 40 - k * 18 * p, 12, 10, e["pile"])
+        shovel = lambda c: draw_shovel(c, G, Bl, p, e)
         pose.update(hands=(G, lo), bend=1, prop=shovel)
     A = person_front(cv, hx, yy, s, hero_heated_th(), pose)
-    heated_glow(cv, A, s, lt, rings=False)
+    HJ.zone_glow_thermal(cv, A, s, lt, rings=False)
     return thermal_rgb(cv.im)
 
 TILE_W, TILE_H = 244, 288
@@ -263,31 +226,12 @@ def s8_scene(lt, n):
     A = person_front(cv, S8_X, S8_Y, S8_S, pal, dict(coat="puffer", hood_down=True, shoulder_drop=1.0, mouth="smile",
                                                     breath=math.sin(lt * 0.12), blink=blink(lt, 52, 30)))
     base = cv.out().convert("RGBA")
-    # faint orange glow at the heated zones + street lamp glow
-    gl = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(gl)
-    pulse = 0.8 + 0.2 * math.sin(lt * 0.15)
-    for px, py in A["pockets"]:
-        d.rounded_rectangle((px - 22, py - 46, px + 22, py + 24), radius=10, fill=(255, 122, 26, int(150 * pulse)))
-    d.rounded_rectangle((A["neck"][0] - 28, A["neck"][1] - 6, A["neck"][0] + 28, A["neck"][1] + 6), radius=5, fill=(255, 179, 71, int(120 * pulse)))
-    base.alpha_composite(gl.filter(ImageFilter.GaussianBlur(10)))
-    # breath puffs
-    bp = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(bp)
-    mx, my = A["mouth"]
-    for k in range(3):
-        age = ((lt + k * 14) % 42) / 42
-        if age > 0.85: continue
-        r = 10 + 34 * age
-        d.ellipse((mx + 18 + 70 * age - r, my - 60 * age - r, mx + 18 + 70 * age + r, my - 60 * age + r), fill=(255, 255, 255, int(150 * (1 - age))))
-    base.alpha_composite(bp.filter(ImageFilter.GaussianBlur(6)))
+    HJ.zone_glow_flat(base, A, lt, "high", scale=S8_S)
+    breath_puffs(base, A["mouth"], lt)
     return base.convert("RGB")
 
 
 # ------------------------------------------------------------------ overlay layout (data only)
-TAG = dict(text="GOOD TO KNOW", size=34, fg=WHITE, bg=(17, 17, 20), pad=16, fontpath=FONT_B)
-def label_kw(text, minw=0): return dict(text=text, size=34, fg=INK, bg=WHITE, pad=16, fontpath=FONT_B, minw=minw)
-def small_kw(text, minw=0): return dict(text=text, size=28, fg=INK, bg=YEL, pad=16, fontpath=FONT_B, minw=minw)
-def chip_kw(text): return dict(text=text, size=28, fg=WHITE, bg=(14, 16, 26, 200), pad=16, fontpath=FONT_B)
-
 def P(kind, kw, x, y, scale=1.0, alpha=1.0, sliding=False, group=None, anchor="tl"):
     w, h = pill_size(**kw)
     if anchor == "c": x, y = x - w / 2, y - h / 2
@@ -300,8 +244,7 @@ def pop(t): return ease_out(t)          # no overshoot: pills never poke past th
 
 def temp_chip(f, n0, n1, a, b):
     v = int(round(lerp(n0, n1, ease_io((f - a) / (b - a)))))
-    kw = dict(text=f"{v}°F", size=40, fg=WHITE, bg=(14, 16, 26, 200), pad=16, fontpath=FONT_B, minw=168, icon="thermo")
-    return P("chip", kw, 940, 230, anchor="tr")
+    return P("chip", temp_chip_kw(v), 940, 230, anchor="tr")
 
 def zoom_of(f):
     n, a, b = shot_of(f); lt = f - a
@@ -316,7 +259,7 @@ def zoom_box(bx, z, c):
 def layout(f):
     n, a, b = shot_of(f); lt = f - a
     O, SUB = [], []
-    O.append(P("tag", TAG, 54, 150))
+    O.append(P("tag", tag_kw("GOOD TO KNOW"), 54, 150))
     z, zc = zoom_of(f)
     if n == 1:
         O.append(temp_chip(f, 92, 71, a, b - 6))
@@ -355,7 +298,7 @@ def layout(f):
     elif n == 6:
         t = word_frame("good") - a
         if lt >= t:
-            O.append(P("check", dict(text="GOOD COAT = ENOUGH", size=34, fg=INK, bg=WHITE, pad=16, fontpath=FONT_B, icon="check"),
+            O.append(P("check", check_kw("GOOD COAT = ENOUGH"),
                        540, 230 + 28, pop((lt - t) / 7), anchor="c"))
         SUB += [zoom_box((290, 1160 - 905 * 0.82, 540, 1160), z, zc), zoom_box((600, 900, 880, 1160), z, zc)]
     elif n == 7:
@@ -369,7 +312,7 @@ def layout(f):
             O.append(dict(kind="card", name="man_front.png", cw=cw, box=(x, 560, x + card.width, 560 + card.height), sliding=p < 1, alpha=1, scale=1, group=None))
         if lt >= 14:
             cap = caption_layout(T, f)["box"]
-            O.append(P("link", dict(text="LINKED ON THIS VIDEO", size=30, fg=INK, bg=WHITE, pad=16, fontpath=FONT_B), 540, CAP_Y + 64 + 32 + 26,
+            O.append(P("link", link_kw("LINKED ON THIS VIDEO"), 540, CAP_Y + 64 + 32 + 26,
                        pop((lt - 14) / 7), anchor="c", group="link"))
             pb = O[-1]["box"]
             if lt >= 18:
@@ -396,29 +339,7 @@ def scene(f):
     if n == 7: return s7_scene(lt, dur, f)
     return s8_scene(lt, dur)
 
-def draw_arrow(base, o):
-    S = 2
-    (x0, y0), (x1, y1) = o["start"], o["end"]
-    lay = Image.new("RGBA", (W * S // 2, H * S // 2), (0, 0, 0, 0))
-    # quadratic curve start -> end bending downward, drawn up to progress p
-    cx, cy = x0 - 40, y1 - 10
-    pts = []
-    for i in range(41):
-        t = i / 40 * o["p"]
-        pts.append(((1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1, (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1))
-    big = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0)); d = ImageDraw.Draw(big)
-    P2 = [(x * S, y * S) for x, y in pts]
-    if len(P2) > 1:
-        d.line(P2, fill=(20, 20, 26, 255), width=20 * S, joint="curve")
-        d.line(P2, fill=(255, 255, 255, 255), width=10 * S, joint="curve")
-        if o["p"] > 0.95:
-            ex, ey = pts[-1]; px, py = pts[-4]
-            ang = math.atan2(ey - py, ex - px)
-            hd = [(ex + math.cos(ang) * 18, ey + math.sin(ang) * 18), (ex + math.cos(ang + 2.4) * 34, ey + math.sin(ang + 2.4) * 34),
-                  (ex + math.cos(ang - 2.4) * 34, ey + math.sin(ang - 2.4) * 34)]
-            d.polygon([(x * S, y * S) for x, y in hd], fill=(255, 255, 255, 255), outline=(20, 20, 26, 255), width=5 * S)
-    big = big.resize((W, H), Image.LANCZOS)
-    base.alpha_composite(big)
+def draw_arrow(base, o): _draw_arrow(base, o["start"], o["end"], o["p"])
 
 def render(f):
     L = layout(f)
