@@ -36,6 +36,25 @@ Rules here come from real problems in `windshield_ad/` (see `VIDEO_FIXES_CHECKLI
 - Build in this order: script → voice → timing JSON → layout constants → one test frame per shot (half size,
   viewed as a contact sheet) → full render → encode → QA. Re-render only shots that change.
 
+## Characters and showing the product
+- **Character base: Humaaans** (CC0, humaaans.com, by Pablo Stanley): flat people built from separate parts
+  (head/hair, top, bottoms, arms, legs, shoes) that can be swapped, rotated and repositioned. Keep one
+  recurring character per video. Add simple eyes with pupils and a small mouth so reactions read. Previews:
+  `character_packs_recommended.png`. unDraw is only for background scenes; it can't wear or hold products.
+- **Wearing the product** (jackets, hats, shoes, bags, glasses): replace that clothing part with the product
+  **redrawn in the same flat style** from the listing photos, matching the silhouette, colour and the 2–3 details
+  people recognise (e.g. quilting, hood, zip, logo button). Never paste a photo onto a drawn body.
+- **Holding the product:** draw it as a flat prop at realistic scale (a phone is about one hand long). Layer
+  it between the palm and the fingers so the hand visibly grips it, and attach it to the hand so it moves with
+  the hand every frame (no floating or sliding).
+- **Using the product:** pose the arms with fixed-length two-segment limbs to reach it; move the body or step
+  closer instead of stretching. Show the real action (pressing, zipping, putting on, plugging in) in 2–3
+  clear poses with easing.
+- **Recognition check:** in the test contact sheet, place the drawn product next to the listing photo. Anyone
+  should see it is the same item. Show the real product as a cropped listing-photo card at least once.
+- Keep the product near the centre third, large enough to read on a phone, never hidden behind the captions,
+  the tag or the character's own arm.
+
 ## Captions
 - Copy the reference captions **word for word** when the user asks for 1:1; otherwise caption the voiceover
   exactly.
