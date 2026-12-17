@@ -1,6 +1,6 @@
-# Per-video brief v2: heated jacket (2D TikTok video), "are heated jackets worth it?"
+# Per-video brief v3: heated jacket (2D TikTok video), "are heated jackets worth it?"
 
-This replaces v1 (`BRIEF_v1.md`). v1 was too promotional and too spec-heavy.
+This replaces v1 (`BRIEF_v1.md`, too promotional and spec-heavy) and v2 (too much thermal, split screens).
 
 ## Goal and tone
 An **honest, informative 2D explainer** that answers "do heated jackets actually make sense?" The viewer
@@ -44,40 +44,49 @@ machine washable once the battery is out. **Only two facts appear on screen, as 
 | 8 | There's one linked on this video. | There's one linked · on this video |
 Pauses after each sentence: 0.12 s; 0.3 s after sentence 5 (let the question land); 0.6 s after the last.
 
+## v3 changes (user feedback on the v2 video: "too much thermal, I don't like the split screens, too much going on")
+- **Thermal-camera look: only in the hook (shot 1).** Every other shot is in normal flat colours. Show cold
+  and warm with simple everyday cues instead: shivering, hunched shoulders, breath puffs, a little frost
+  on the shoulders and hat for cold; relaxed posture, a soft orange glow at the jacket's pads for warm.
+- **No split screens and no tile grids anywhere.** One idea per frame, full width. Comparisons are told one
+  after another (cut or a smooth camera move), not side by side.
+- **Calmer frames:** at most one label or chip on screen at a time (besides the tag and captions), and drop
+  the temperature chip after the hook.
+
 ## Shots (each shot starts at its sentence's start in timing.json)
 Palette: night-blue sky #1b2a4a, snow #eef3fa, jacket black #1d1f24 with quilting #2b2e35, heat orange
-#ff7a1a → glow #ffb347, thermal cold #2a1b6b → #3d5bd9 → #7fd3ff, thermal warm #ffd23f → #ff8a00 → #ff3d00.
-Use one recurring character (the same person in every shot; a beanie and scarf help recognition).
-1. **Thermal hook (s1).** Thermal view at the bus stop as in the hook. A small temperature chip (top-right,
-   below the tag's line, inside the safe zone) counts down 92 °F → 71 °F. Gentle shiver (±2 px).
-2. **Moving vs standing, comparison 1 (s2).** A **split screen** (left / right halves with a 16 px gap and a
-   thin divider). Left, labelled "WALKING": the person walks briskly; thermal colours stay warm orange.
-   Right, labelled "STANDING STILL": the same person at the bus stop turns blue, heat wisps escaping. Small
-   pill labels at the top of each half (same y, same size).
-3. **Layers vs hand warmers, comparison 2 (s3).** Two panels side by side again. Left, "LAYERS": the person
-   puffs up as three hoodies and a coat stack on, arms sticking out stiffly and unable to lower them (a light
-   comedic beat), with a small "BULKY" tag. Right, "HAND WARMERS": thermal view with only a small hot dot in
-   each pocket while the torso stays blue, with a "ONE SPOT" tag.
-4. **How heated jackets differ (s4).** A full-width thermal view of the person in a black hooded puffer that
-   matches the listing photos (hood, quilting, full zip, small square chest button): the back and core
-   glow warm evenly, with a gentle warm flow outward. Small quiet chips at the bottom of the art (above the
-   captions): "3 HEAT LEVELS" and "UP TO 4 HRS". The back-view crop from photo 00 slides in as a small card
-   on the right (about 300 px wide) showing the real glowing pads.
-5. **The question (s5).** A calm beat: the frame softly dims, and a simple balance-scale icon tips gently
-   back and forth in the centre. Only the caption "Are they worth it?" on screen, nothing else.
-6. **When it isn't worth it, honest beat (s6).** The person jogging or walking a dog, warm in thermal
-   colours, in an ordinary coat. A green check pill "GOOD COAT = ENOUGH". (This must feel sincere, not a
-   setup joke.)
-7. **When it is, comparison 3 (s7).** Three quick vignettes, one per highlighted word (cut on "games",
-   "commutes", "outdoor work"): bleachers at a kids' football game, the bus stop, and a person shovelling or
-   doing outdoor work. In each, the person in the heated jacket is warm (orange core in thermal) next to a
-   bystander in an ordinary coat who is blue and shivering. On "a real difference" all three shrink into a
-   neat row of three equal tiles (32 px gaps, equal sizes, centred).
-8. **Soft close (s8).** Back at the snowy bus stop at dusk, normal colours: the person is comfortable, with
-   breath puffs and a faint orange glow at the jacket. The crop of the man in front view from photo 01
-   appears on a small white rounded card (about 420 px wide, centred, top edge at y = 560), and a small
-   white pill "LINKED ON THIS VIDEO" sits below the captions, with a soft arrow toward the bottom-left where
-   TikTok shows the product link. Hold 0.6 s.
+#ff7a1a → glow #ffb347, thermal (hook only) cold #2a1b6b → #3d5bd9 → #7fd3ff, warm #ffd23f → #ff8a00 → #ff3d00.
+One recurring character (beanie and scarf).
+1. **Thermal hook (s1), unchanged.** Thermal view at the bus stop; the coat cools to blue; heat wisps;
+   temperature chip 92 °F → 71 °F; gentle shiver. On the last ~6 frames, wipe smoothly from thermal back to
+   normal colours (a soft left-to-right wipe), so the thermal look clearly ends here.
+2. **Walking, then standing (s2), one continuous full-frame shot.** On "fine walking" the person walks
+   briskly along the street, relaxed. On "but freezing" they stop at the bus stop and start to shiver,
+   shoulders hunched, breath puffs, a light frost appearing on the hat and shoulders. One small label
+   "STANDING STILL" may appear once, near the person.
+3. **Layers, then hand warmers (s3), sequential.** On "pile on layers" the person puffs up as hoodies stack
+   on (three soft fabric puffs), arms sticking out stiffly, a small comedic beat. On "or use hand warmers"
+   cut to a medium close-up: hands in pockets with a small warm glow only at the hands, while the shoulders
+   still show frost and the person still shivers. No labels other than one small "ONE SPOT" chip near the
+   pockets.
+4. **How heated jackets differ (s4), normal colours.** The person now wears the black hooded puffer
+   (matching the listing photos). On "thin pads warm" the pads glow softly orange in sequence (collar, back,
+   front pockets) through the jacket; on "your back and core" a warm, gentle glow spreads over the torso, the
+   frost melts off the shoulders, and the person relaxes. The back-view crop from photo 00 slides in as a small
+   card on the right. The two quiet chips "3 HEAT LEVELS" and "UP TO 4 HRS" appear one after the other (not
+   together with the card: card first, then the chips after the card leaves).
+5. **The question (s5).** The frame softly dims; a simple balance-scale icon tips gently in the centre. Only
+   the caption on screen.
+6. **When it isn't worth it (s6).** Normal colours: the person walking a dog briskly in an ordinary coat,
+   comfortable, no frost. A green check pill "GOOD COAT = ENOUGH". Sincere.
+7. **When it is (s7), full-frame vignettes in sequence.** Cut on "games", "commutes", "outdoor work":
+   bleachers at a kids' football game, the bus stop, shovelling snow. Each is one full-width scene in normal
+   colours: the person in the heated jacket is relaxed with a faint orange glow at the pads; a bystander in an
+   ordinary coat is shivering with breath puffs and frost. On "a real difference" hold the last vignette and
+   slowly push in on the relaxed person (no tile row).
+8. **Soft close (s8), unchanged.** The snowy bus stop at dusk, the person comfortable; the end-card crop of
+   the man from photo 01 on a small white rounded card; a "LINKED ON THIS VIDEO" pill below the captions with
+   a soft arrow toward the bottom-left. Hold 0.6 s.
 
 ## Listing photo crops (parts only, never whole images)
 - photo 00: the back view (right half) with glowing pads → card in shot 4.
@@ -86,11 +95,8 @@ Use one recurring character (the same person in every shot; a beanie and scarf h
 Cards: white, corner radius 28 px, 16 px padding, soft shadow; they slide in with an 8-frame ease-out and
 never cover the tag, the captions or the drawn action.
 
-## Comparison layout rules
-- Split-screen halves are exactly equal (each (1080 − 16) / 2 = 532 px wide), and the same person is drawn
-  at the same scale in both halves.
-- Panel labels sit at the same y in both halves, with the same pill size and font (Poppins Bold 34 px).
-- The labels and chips must never overlap the captions; the overlap checker covers them.
+## Comparison rule (v3)
+- Comparisons run in sequence, full frame; never side by side. Labels and chips never overlap the captions.
 
 ## Sound
 - Minimal SFX: a soft fabric "puff" each time a layer stacks on (shot 3, 3 puffs), and nothing else.
