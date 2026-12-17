@@ -170,7 +170,7 @@ def s3_scene(lt, n, f):
     dx, dy = shiver(lt, 2.4, 3)
     A = person_front(pc, 540 + dx, CU_Y + dy, CU_S, HERO, dict(arms="pockets", hunch=0.8, mouth="shiver", blink=blink(lt, 58, 30)))
     base.alpha_composite(pc.out())
-    hand_warmer_glow_flat(base, A["pockets"], lt, CU_S)
+    hand_warmer_glow_flat(base, A["pockets"], lt, CU_S, hands=A["hands"])
     cold_fx(base, A, CU_S, lt, 1.0, 1.0, seed=8)
     return base.convert("RGB")
 CU_S = 1.5; CU_Y = 300 + 925 * CU_S

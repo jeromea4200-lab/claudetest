@@ -50,10 +50,11 @@ def buildings(cv, e, off=0.0, ground=GROUND):
         if xx > cv.w + 50 or xx + bw < -50: continue
         top = ground - bh
         cv.rect(xx, top, xx + bw, ground, e["build"] if r < 0.5 else e["build2"])
-        for wy in range(int(top) + 36, ground - 60, 74):
-            for wx in range(int(xx) + 26, int(xx + bw) - 40, 64):
-                if random.Random(wx * 31 + wy).random() < 0.55:
-                    cv.rect(wx, wy, wx + 30, wy + 40, e["win"], r=4)
+        # lit windows are chosen per building/row/column (not by screen position), so they stay steady while scrolling
+        for i, wy in enumerate(range(int(top) + 36, ground - 60, 74)):
+            for j, dx in enumerate(range(26, bw - 40, 64)):
+                if random.Random(bx * 7919 + i * 131 + j).random() < 0.55:
+                    cv.rect(xx + dx, wy, xx + dx + 30, wy + 40, e["win"], r=4)
 
 
 def demo():

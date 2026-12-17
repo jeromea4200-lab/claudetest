@@ -118,6 +118,11 @@ def person_front(cv, x, y, s, pal, pose=None):
             cv.circ((lerp(e[0], h[0], 0.72), lerp(e[1], h[1], 0.72)), 27 * u * ga, layers[-1])
         if mode != "pockets" or p["hands"] is not None:
             cv.circ(h, 25 * u, pal["hand"])
+        else:
+            # gloved hand tucked into the pocket: the glove shows above a crisp pocket opening
+            cv.circ((h[0], h[1] - 4 * u), 24 * u, pal["hand"])
+            cv.rect(h[0] - 36 * u, h[1] + 2 * u, h[0] + 36 * u, h[1] + 34 * u, layers[-1], r=6 * u)
+            cv.line([(h[0] - 36 * u, h[1] + 3 * u), (h[0] + 36 * u, h[1] + 3 * u)], pal["line"], 5 * u)
         hands.append(h)
     return dict(head=(x, hy, 72 * u), mouth=(x, hy + 46 * u), neck=(x, sy - 10 * u), chest=(x, sy + 120 * u),
                 core=(x, (sy + hem) / 2), hands=hands, shoulders=[(x - sw, sy + 20 * u), (x + sw, sy + 20 * u)],
