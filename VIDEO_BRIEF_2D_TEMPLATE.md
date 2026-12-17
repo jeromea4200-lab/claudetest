@@ -21,6 +21,12 @@ Rules here come from real problems in `windshield_ad/` (see `VIDEO_FIXES_CHECKLI
   ratings, hype words or exclamation marks. The only nudge is a soft last line such as "There's one linked on
   this video."
 
+## Keep frames simple
+- **One idea per frame.** No split screens or tile grids; show comparisons one after another, full frame.
+- Special looks (thermal camera, X-ray, glow overlays) are used for one short moment at most, usually the
+  hook; the rest of the video stays in normal flat colours.
+- At most one label or chip on screen at a time besides the tag and captions.
+
 ## 2D production method (fast on a weak CPU, no GPU)
 - Draw every frame in Python (Pillow; pycairo or skia-python allowed for anti-aliased vectors), then encode
   with ffmpeg. **No Blender, no 3D.** Target under 1 s per frame; compose frames in 4 parallel processes.
